@@ -8,14 +8,14 @@ const zm = @import("zm");
 test "dot product with orthogonal vectors is zero" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
-    const a = zm.Vec2{ .data = .{1.0, 0.0} };
-    const b = zm.Vec2{ .data = .{0.0, 42.0} };
+    const a = zm.Vec2{ .data = .{ 1.0, 0.0 } };
+    const b = zm.Vec2{ .data = .{ 0.0, 42.0 } };
 
     try expectApproxEqAbs(0.0, a.dot(b), float_tolerance);
 }
 
 test "norm produces unit vector" {
-    const v = zm.Vec3{ .data = .{3.0, 4.0, 0.0} };
+    const v = zm.Vec3{ .data = .{ 3.0, 4.0, 0.0 } };
     const n = v.norm();
 
     // length of normalized vector should be 1
@@ -26,8 +26,8 @@ test "norm produces unit vector" {
 }
 
 test "distance is symmetric and consistent with len" {
-    const a = zm.Vec3{ .data = .{1.0, 2.0, 3.0} };
-    const b = zm.Vec3{ .data = .{4.0, 6.0, 3.0} };
+    const a = zm.Vec3{ .data = .{ 1.0, 2.0, 3.0 } };
+    const b = zm.Vec3{ .data = .{ 4.0, 6.0, 3.0 } };
 
     const d1 = a.distance(b);
     const d2 = b.distance(a);
@@ -46,8 +46,8 @@ test "distance is symmetric and consistent with len" {
 test "lerp between two vectors" {
     const expectApproxEqAbs = testing.expectApproxEqAbs;
 
-    const a = zm.Vec2{ .data = .{0.0, 0.0} };
-    const b = zm.Vec2{ .data = .{10.0, 20.0} };
+    const a = zm.Vec2{ .data = .{ 0.0, 0.0 } };
+    const b = zm.Vec2{ .data = .{ 10.0, 20.0 } };
 
     const mid = a.lerp(b, 0.5);
     try expectApproxEqAbs(5.0, mid.data[0], float_tolerance);
@@ -63,8 +63,8 @@ test "reflect across axis" {
     const expectApproxEqAbs = testing.expectApproxEqAbs;
 
     // reflect (1, -1) across y-axis normal (1,0)
-    const v1 = zm.Vec2{ .data = .{1.0, -1.0} };
-    const v2 = zm.Vec2{ .data = .{1.0, 0.0} };
+    const v1 = zm.Vec2{ .data = .{ 1.0, -1.0 } };
+    const v2 = zm.Vec2{ .data = .{ 1.0, 0.0 } };
     const normal = v2.norm();
 
     const reflected = v1.reflect(normal);
@@ -76,8 +76,8 @@ test "angle between orthogonal and parallel vectors" {
     const expectApproxEqAbs = testing.expectApproxEqAbs;
     const pi = std.math.pi;
 
-    const x = zm.Vec2{ .data = .{1.0, 0.0} };
-    const y = zm.Vec2{ .data = .{0.0, 1.0} };
+    const x = zm.Vec2{ .data = .{ 1.0, 0.0 } };
+    const y = zm.Vec2{ .data = .{ 0.0, 1.0 } };
 
     // 90 degrees between x and y
     const angle_xy = zm.Vec2.angle(x, y);
@@ -89,8 +89,8 @@ test "angle between orthogonal and parallel vectors" {
 }
 
 test "crossRH and crossLH basic correctness" {
-    const v1 = zm.Vec3{ .data = .{1.0, 0.0, 0.0} }; // x-axis
-    const v2 = zm.Vec3{ .data = .{0.0, 1.0, 0.0} }; // y-axis
+    const v1 = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } }; // x-axis
+    const v2 = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } }; // y-axis
 
     const rh = v1.crossRH(v2);
     const lh = v1.crossLH(v2);
@@ -113,9 +113,8 @@ test "crossRH and crossLH basic correctness" {
 }
 
 test "crossRH and crossLH other ordering" {
-
-    const v1 = zm.Vec3{ .data = .{0.0, 1.0, 0.0} }; // y-axis
-    const v2 = zm.Vec3{ .data = .{0.0, 0.0, 1.0} }; // z-axis
+    const v1 = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } }; // y-axis
+    const v2 = zm.Vec3{ .data = .{ 0.0, 0.0, 1.0 } }; // z-axis
 
     const rh = v1.crossRH(v2);
     const lh = v1.crossLH(v2);
@@ -134,7 +133,7 @@ test "crossRH and crossLH other ordering" {
 test "cross product with parallel vectors is zero" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
-    const a = zm.Vec3{ .data = .{1.0, 2.0, 3.0} };
+    const a = zm.Vec3{ .data = .{ 1.0, 2.0, 3.0 } };
     const b = a.scale(5.0); // parallel to a
 
     const rh = a.crossRH(b);
@@ -147,7 +146,7 @@ test "fromAxisAngleRH 90deg about X" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
     const pi = std.math.pi;
 
-    const axis = zm.Vec3{ .data = .{1.0, 0.0, 0.0} };
+    const axis = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
     const q = zm.Quaternion(f64).fromAxisAngleRH(axis, pi / 2.0);
 
     // Should represent cos(θ/2) + x·sin(θ/2)
@@ -161,7 +160,7 @@ test "fromAxisAngleLH is negation of RH" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
     const pi = std.math.pi;
 
-    const axis = zm.Vec3{ .data = .{0.0, 1.0, 0.0} };
+    const axis = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } };
     const q_rh = zm.Quaternion(f64).fromAxisAngleRH(axis, pi / 3.0);
     const q_lh = zm.Quaternion(f64).fromAxisAngleLH(axis, pi / 3.0);
 
@@ -175,10 +174,10 @@ test "fromEulerAnglesRH xyz order matches axis-angle composition" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
     const pi = std.math.pi;
 
-    const euler = zm.Vec3{ .data = .{pi / 2.0, 0.0, 0.0} };
+    const euler = zm.Vec3{ .data = .{ pi / 2.0, 0.0, 0.0 } };
     const q_euler = zm.Quaternion(f64).fromEulerAnglesRH(euler, .xyz, .intrinsic);
 
-    const axis = zm.Vec3{ .data = .{1.0, 0.0, 0.0} };
+    const axis = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
     const q_axis = zm.Quaternion(f64).fromAxisAngleRH(axis, pi / 2.0);
 
     try expectApproxEqAbs(q_axis.w, q_euler.w, float_tolerance);
@@ -189,7 +188,7 @@ test "fromEulerAnglesRH xyz order matches axis-angle composition" {
 
 test "fromMat3 identity matrix gives identity quaternion" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
-    const i = zm.Mat(3,3,f64).identity();
+    const i = zm.Mat(3, 3, f64).identity();
 
     const q = zm.Quaternion(f64).fromMat3(i);
     try expectApproxEqAbs(1.0, q.w, float_tolerance);
@@ -211,7 +210,7 @@ test "fromMat4 rotation about Z matches axis-angle" {
 
     const q_mat = zm.Quaternion(f64).fromMat4(r);
 
-    const axis = zm.Vec3{ .data = .{0.0, 0.0, 1.0} };
+    const axis = zm.Vec3{ .data = .{ 0.0, 0.0, 1.0 } };
     const q_axis = zm.Quaternion(f64).fromAxisAngleRH(axis, pi / 2.0);
 
     try expectApproxEqAbs(q_axis.w, q_mat.w, float_tolerance);
@@ -220,11 +219,39 @@ test "fromMat4 rotation about Z matches axis-angle" {
     try expectApproxEqAbs(q_axis.z, q_mat.z, float_tolerance);
 }
 
+test "rotationRH angle 0 returns identity" {
+    const expectApproxEqAbs = std.testing.expectApproxEqAbs;
+
+    const axis = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
+    const rot = zm.Mat(4, 4, f64).rotationRH(axis, 0.0);
+    const ident = zm.Mat(4, 4, f64).identity();
+
+    for (0..4) |i| {
+        for (0..4) |j| {
+            try expectApproxEqAbs(ident.data[i][j], rot.data[i][j], float_tolerance);
+        }
+    }
+}
+
+test "rotationRH 90deg about Z matches expected matrix" {
+    const expectApproxEqAbs = std.testing.expectApproxEqAbs;
+    const pi = std.math.pi;
+
+    const axis = zm.Vec3{ .data = .{ 0.0, 0.0, 1.0 } };
+    const rot = zm.Mat(4, 4, f64).rotationRH(axis, pi / 2.0);
+
+    try expectApproxEqAbs(rot.data[0][0], 0.0, float_tolerance);
+    try expectApproxEqAbs(rot.data[0][1], -1.0, float_tolerance);
+    try expectApproxEqAbs(rot.data[1][0], 1.0, float_tolerance);
+    try expectApproxEqAbs(rot.data[1][1], 0.0, float_tolerance);
+    try expectApproxEqAbs(rot.data[2][2], 1.0, float_tolerance);
+}
+
 test "Ray.at returns origin when t = 0" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
-    const origin = zm.Vec3{ .data = .{1.0, 2.0, 3.0} };
-    const dir = zm.Vec3{ .data = .{0.0, 1.0, 0.0} };
+    const origin = zm.Vec3{ .data = .{ 1.0, 2.0, 3.0 } };
+    const dir = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } };
 
     const ray = zm.Rayd.init(origin, dir);
 
@@ -237,8 +264,8 @@ test "Ray.at returns origin when t = 0" {
 test "Ray.at moves along direction for positive t" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
-    const origin = zm.Vec3{ .data = .{0.0, 0.0, 0.0} };
-    const dir = zm.Vec3{ .data = .{1.0, 2.0, 3.0} };
+    const origin = zm.Vec3{ .data = .{ 0.0, 0.0, 0.0 } };
+    const dir = zm.Vec3{ .data = .{ 1.0, 2.0, 3.0 } };
 
     const ray = zm.Rayd.init(origin, dir);
 
@@ -251,8 +278,8 @@ test "Ray.at moves along direction for positive t" {
 test "Ray.at handles negative t (extends backwards)" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
-    const origin = zm.Vec3{ .data = .{5.0, 5.0, 5.0} };
-    const dir = zm.Vec3{ .data = .{1.0, 0.0, 0.0} };
+    const origin = zm.Vec3{ .data = .{ 5.0, 5.0, 5.0 } };
+    const dir = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
 
     const ray = zm.Rayd.init(origin, dir);
 

@@ -1,9 +1,9 @@
 .{
     .name = .zm,
-    .version = "0.5.0",
+    .version = "0.5.1",
     .fingerprint = 0xa70a9e6659feb570, // Changing this has security and trust implications.
 
-    .minimum_zig_version = "0.16.0-dev.2535+b5bd49460",
+    .minimum_zig_version = "0.16.0-dev.2682+02142a54d",
 
     .dependencies = .{},
 

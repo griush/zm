@@ -252,16 +252,16 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         pub fn fastInverse(self: Self) Self {
             const m = self.data;
 
-            const t0  = m[2][2] * m[3][3];
-            const t1  = m[3][2] * m[2][3];
-            const t2  = m[1][2] * m[3][3];
-            const t3  = m[3][2] * m[1][3];
-            const t4  = m[1][2] * m[2][3];
-            const t5  = m[2][2] * m[1][3];
-            const t6  = m[0][2] * m[3][3];
-            const t7  = m[3][2] * m[0][3];
-            const t8  = m[0][2] * m[2][3];
-            const t9  = m[2][2] * m[0][3];
+            const t0 = m[2][2] * m[3][3];
+            const t1 = m[3][2] * m[2][3];
+            const t2 = m[1][2] * m[3][3];
+            const t3 = m[3][2] * m[1][3];
+            const t4 = m[1][2] * m[2][3];
+            const t5 = m[2][2] * m[1][3];
+            const t6 = m[0][2] * m[3][3];
+            const t7 = m[3][2] * m[0][3];
+            const t8 = m[0][2] * m[2][3];
+            const t9 = m[2][2] * m[0][3];
             const t10 = m[0][2] * m[1][3];
             const t11 = m[1][2] * m[0][3];
             const t12 = m[2][0] * m[3][1];
@@ -284,12 +284,10 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             result.data[0][2] = (t2 * m[0][1] + t7 * m[1][1] + t10 * m[3][1]) - (t3 * m[0][1] + t6 * m[1][1] + t11 * m[3][1]);
             result.data[0][3] = (t5 * m[0][1] + t8 * m[1][1] + t11 * m[2][1]) - (t4 * m[0][1] + t9 * m[1][1] + t10 * m[2][1]);
 
-            const d = 1.0 / (
-                m[0][0] * result.data[0][0] +
+            const d = 1.0 / (m[0][0] * result.data[0][0] +
                 m[1][0] * result.data[0][1] +
                 m[2][0] * result.data[0][2] +
-                m[3][0] * result.data[0][3]
-            );
+                m[3][0] * result.data[0][3]);
 
             result.data[0][0] *= d;
             result.data[0][1] *= d;
@@ -523,22 +521,22 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             const y = axis.data[1];
             const z = axis.data[2];
 
-            result.data[0][0] = x * x * omc + c;
+            result.data[0][0] = x * x * omc + cos_rads;
             result.data[0][1] = x * y * omc - z * s;
             result.data[0][2] = x * z * omc + y * s;
 
             result.data[1][0] = y * x * omc + z * s;
-            result.data[1][1] = y * y * omc + c;
+            result.data[1][1] = y * y * omc + cos_rads;
             result.data[1][2] = y * z * omc - x * s;
 
             result.data[2][0] = z * x * omc - y * s;
             result.data[2][1] = z * y * omc + x * s;
-            result.data[2][2] = z * z * omc + c;
+            result.data[2][2] = z * z * omc + cos_rads;
 
             return result;
         }
 
-        /// Returns a right-handed rotation transformation matrix.
+        /// Returns a left-handed rotation transformation matrix.
         /// `angle` takes in radians.
         pub fn rotationLH(axis: vec.Vec(3, T), angle: T) Self {
             comptime {
