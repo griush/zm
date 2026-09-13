@@ -9,7 +9,7 @@ zm is a Zig math library. It is fast and easy to use.
 > This library is tracking Zig's master branch. Last tested with `0.16.0-dev.2682+02142a54d`.
 > It may not compile with newer or older versions.
 
-Run `zig fetch --save git+https://github.com/griush/zm` on the directory of your `build.zig` and `build.zig.zon`.
+Run `zig fetch --save git+https://codeberg.org/grius/zm` on the directory of your `build.zig` and `build.zig.zon`.
 
 Then in the `build.zig` add:
 ```zig
