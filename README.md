@@ -24,6 +24,14 @@ Now, in your code, you can use:
 const zm = @import("zm");
 ```
 
+### Conventions
+- **Matrices** are stored row-major (`data[row][col]`) and multiply column vectors on the right (`M * v`), so `T.multiply(R).multiply(S)` scales, then rotates, then translates. GLSL/HLSL expect column-major by default: upload `m.transpose()` or declare the matrix `row_major`.
+- **Handedness** only affects camera matrices: `lookAtRH/LH`, `perspectiveRH/LH`, `orthographicRH/LH`. Rotations, quaternions and `cross` use the same math in both systems, as in GLM and DirectXMath.
+- **Depth range** is chosen per projection: `.minus_one_to_one` (OpenGL), `.zero_to_one` (Vulkan, Direct3D, Metal, WebGPU) or `.one_to_zero` (reversed-Z, recommended for depth precision). Pass `std.math.inf(T)` as `far` for an infinite far plane.
+- **Euler angles** take an `EulerOrder` (all 12 sequences: 6 Tait-Bryan and 6 proper Euler) and an `EulerFrame` (`.intrinsic` or `.extrinsic`). Angles are in sequence order, so `angles.data[0]` is the first rotation. This matches SciPy's `Rotation.from_euler`.
+- **Quaternions** are stored as `x, y, z, w` (glTF/GPU order); `init` takes `w` first.
+- **Rotation axes** must be normalized. This is asserted in Debug and ReleaseSafe builds.
+
 ### Example
 See the [demo](/examples/demo.zig), a tour of the whole library. Run it with `zig build demo`.
 

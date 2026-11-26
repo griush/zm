@@ -27,6 +27,8 @@ fn Pool(comptime T: type) type {
     return struct {
         vec2: [pool_size]zm.Vec(2, T),
         vec3: [pool_size]zm.Vec(3, T),
+        /// unit vectors, for rotation axes
+        unit3: [pool_size]zm.Vec(3, T),
         vec4: [pool_size]zm.Vec(4, T),
         mat3: [pool_size]zm.Mat(3, 3, T),
         mat4: [pool_size]zm.Mat(4, 4, T),
@@ -40,6 +42,7 @@ fn Pool(comptime T: type) type {
             for (0..pool_size) |i| {
                 inline for (0..2) |k| self.vec2[i].data[k] = num(rand);
                 inline for (0..3) |k| self.vec3[i].data[k] = num(rand);
+                self.unit3[i] = self.vec3[i].normalize();
                 inline for (0..4) |k| self.vec4[i].data[k] = num(rand);
                 inline for (0..3) |r| inline for (0..3) |c| {
                     self.mat3[i].data[r][c] = num(rand);
@@ -49,12 +52,10 @@ fn Pool(comptime T: type) type {
                 };
                 // make the 4x4 matrices diagonally dominant so they are invertible
                 inline for (0..4) |d| self.mat4[i].data[d][d] += 8;
-                var q = zm.Quaternion(T).init(num(rand), num(rand), num(rand), num(rand));
-                q.normalize();
-                self.quat[i] = q;
+                self.quat[i] = zm.Quaternion(T).init(num(rand), num(rand), num(rand), num(rand)).normalize();
                 self.scalar[i] = rand.float(T);
                 const lo = zm.Vec(3, T){ .data = .{ num(rand), num(rand), num(rand) } };
-                self.aabb[i] = .init(lo, lo.add(zm.Vec(3, T).init(rand.float(T))));
+                self.aabb[i] = .init(lo, lo.add(zm.Vec(3, T).splat(rand.float(T))));
             }
         }
 
@@ -117,10 +118,10 @@ fn Ops(comptime T: type) type {
             return p.vec4[i].dot(p.vec4[nxt(i)]);
         }
         fn vec3Cross(p: *const P, i: usize) V3 {
-            return p.vec3[i].crossRH(p.vec3[nxt(i)]);
+            return p.vec3[i].cross(p.vec3[nxt(i)]);
         }
-        fn vec3Norm(p: *const P, i: usize) V3 {
-            return p.vec3[i].norm();
+        fn vec3Normalize(p: *const P, i: usize) V3 {
+            return p.vec3[i].normalize();
         }
         fn vec3Len(p: *const P, i: usize) T {
             return p.vec3[i].len();
@@ -140,10 +141,10 @@ fn Ops(comptime T: type) type {
 
         // matrices
         fn mat4Multiply(p: *const P, i: usize) M4 {
-            return p.mat4[i].multiply(p.mat4[nxt(i)]);
+            return p.mat4[i].mul(p.mat4[nxt(i)]);
         }
         fn mat4MultiplyVec(p: *const P, i: usize) zm.Vec(4, T) {
-            return p.mat4[i].multiplyVec(p.vec4[i]);
+            return p.mat4[i].mulVec(p.vec4[i]);
         }
         fn mat4Transpose(p: *const P, i: usize) M4 {
             return p.mat4[i].transpose();
@@ -160,8 +161,8 @@ fn Ops(comptime T: type) type {
         fn mat4FastInverse(p: *const P, i: usize) M4 {
             return p.mat4[i].fastInverse();
         }
-        fn mat4RotationRH(p: *const P, i: usize) M4 {
-            return M4.rotationRH(p.vec3[i], p.scalar[i]);
+        fn mat4Rotation(p: *const P, i: usize) M4 {
+            return M4.rotation(p.unit3[i], p.scalar[i]);
         }
         fn mat4FromQuaternion(p: *const P, i: usize) M4 {
             return M4.fromQuaternion(p.quat[i]);
@@ -171,27 +172,27 @@ fn Ops(comptime T: type) type {
             return M4.lookAtRH(p.vec3[i], p.vec3[nxt(i)], up);
         }
         fn mat4PerspectiveRH(p: *const P, i: usize) M4 {
-            return M4.perspectiveRH(0.5 + p.scalar[i], 16.0 / 9.0, 0.1, 100);
+            return M4.perspectiveRH(0.5 + p.scalar[i], 16.0 / 9.0, 0.1, 100, .zero_to_one);
         }
         fn mat4Trs(p: *const P, i: usize) M4 {
             // typical game/scene-graph model matrix: T * R * S
             return M4.translationVec3(p.vec3[i])
-                .multiply(M4.fromQuaternion(p.quat[i]))
-                .multiply(M4.scalingVec3(p.vec3[nxt(i)]));
+                .mul(M4.fromQuaternion(p.quat[i]))
+                .mul(M4.scalingVec3(p.vec3[nxt(i)]));
         }
 
         // quaternions
         fn quatMultiply(p: *const P, i: usize) Q {
-            return p.quat[i].multiply(p.quat[nxt(i)]);
+            return p.quat[i].mul(p.quat[nxt(i)]);
         }
         fn quatSlerp(p: *const P, i: usize) Q {
             return p.quat[i].slerp(p.quat[nxt(i)], p.scalar[i]);
         }
         fn quatFromAxisAngle(p: *const P, i: usize) Q {
-            return Q.fromAxisAngleRH(p.vec3[i], p.scalar[i]);
+            return Q.fromAxisAngle(p.unit3[i], p.scalar[i]);
         }
         fn quatFromEuler(p: *const P, i: usize) Q {
-            return Q.fromEulerAnglesRH(p.vec3[i], .xyz, .intrinsic);
+            return Q.fromEuler(p.vec3[i], .zyx, .intrinsic);
         }
         fn quatFromMat4(p: *const P, i: usize) Q {
             return Q.fromMat4(p.mat4[i]);
@@ -213,7 +214,7 @@ fn Ops(comptime T: type) type {
 
         // scalar helpers
         fn ease(p: *const P, i: usize) T {
-            return zm.ease(@as(T, 0), @as(T, 1), @floatCast(p.scalar[i]), .ease_in_out);
+            return zm.ease(@as(T, 0), @as(T, 1), p.scalar[i], .ease_in_out);
         }
         fn sigmoid(p: *const P, i: usize) T {
             return zm.sigmoid(p.scalar[i]);
@@ -226,34 +227,34 @@ const sections = .{
         .{ "Vec3.add", "vec3Add" },
         .{ "Vec3.dot", "vec3Dot" },
         .{ "Vec4.dot", "vec4Dot" },
-        .{ "Vec3.crossRH", "vec3Cross" },
+        .{ "Vec3.cross", "vec3Cross" },
         .{ "Vec3.len", "vec3Len" },
-        .{ "Vec3.norm", "vec3Norm" },
+        .{ "Vec3.normalize", "vec3Normalize" },
         .{ "Vec3.distance", "vec3Distance" },
         .{ "Vec3.lerp", "vec3Lerp" },
         .{ "Vec3.reflect", "vec3Reflect" },
         .{ "Vec3.angle", "vec3Angle" },
     } },
     .{ "matrices", .{
-        .{ "Mat4.multiply", "mat4Multiply" },
-        .{ "Mat4.multiplyVec", "mat4MultiplyVec" },
+        .{ "Mat4.mul", "mat4Multiply" },
+        .{ "Mat4.mulVec", "mat4MultiplyVec" },
         .{ "Mat4.transpose", "mat4Transpose" },
         .{ "Mat3.determinant", "mat3Determinant" },
         .{ "Mat4.determinant", "mat4Determinant" },
         .{ "Mat4.inverse (generic)", "mat4Inverse" },
         .{ "Mat4.fastInverse", "mat4FastInverse" },
-        .{ "Mat4.rotationRH", "mat4RotationRH" },
+        .{ "Mat4.rotation", "mat4Rotation" },
         .{ "Mat4.fromQuaternion", "mat4FromQuaternion" },
         .{ "Mat4.lookAtRH", "mat4LookAtRH" },
         .{ "Mat4.perspectiveRH", "mat4PerspectiveRH" },
         .{ "Mat4 T*R*S model matrix", "mat4Trs" },
     } },
     .{ "quaternions", .{
-        .{ "Quaternion.multiply", "quatMultiply" },
+        .{ "Quaternion.mul", "quatMultiply" },
         .{ "Quaternion.slerp", "quatSlerp" },
         .{ "Quaternion.inverse", "quatInverse" },
-        .{ "Quaternion.fromAxisAngleRH", "quatFromAxisAngle" },
-        .{ "Quaternion.fromEulerAnglesRH", "quatFromEuler" },
+        .{ "Quaternion.fromAxisAngle", "quatFromAxisAngle" },
+        .{ "Quaternion.fromEuler", "quatFromEuler" },
         .{ "Quaternion.fromMat4", "quatFromMat4" },
     } },
     .{ "geometry", .{
@@ -293,8 +294,8 @@ fn runBatch(comptime T: type, io: Io, out: *Io.Writer, gpa: std.mem.Allocator, r
     for (src) |*p| p.* = .{ .data = .{ rand.float(T), rand.float(T), rand.float(T) } };
 
     const m = M4.translation(1, 2, 3)
-        .multiply(M4.rotationRH((V3{ .data = .{ 1, 1, 0 } }).norm(), 0.3))
-        .multiply(M4.scaling(2, 2, 2));
+        .mul(M4.rotation((V3{ .data = .{ 1, 1, 0 } }).normalize(), 0.3))
+        .mul(M4.scaling(2, 2, 2));
 
     try out.print(" batch ({d} points, {d} KiB per array)\n", .{ batch_size, batch_size * @sizeOf(V3) / 1024 });
 
@@ -304,7 +305,7 @@ fn runBatch(comptime T: type, io: Io, out: *Io.Writer, gpa: std.mem.Allocator, r
         for (0..runs) |_| {
             const start = Io.Clock.awake.now(io);
             for (src, dst) |p, *d| {
-                const h = m.multiplyVec(.{ .data = .{ p.data[0], p.data[1], p.data[2], 1 } });
+                const h = m.mulVec(.{ .data = .{ p.data[0], p.data[1], p.data[2], 1 } });
                 d.* = .{ .data = .{ h.data[0], h.data[1], h.data[2] } };
             }
             std.mem.doNotOptimizeAway(dst.ptr);

@@ -1,22 +1,17 @@
 //! zm - Fast, Zig math library, fully cross-platform.
 //! For all types, the default is f64. Type names ending with `f` are f32.
-//! Use RH/LH functions to choose handedness acordingly.
+//!
+//! Handedness: rotations, cross products and quaternions use the same math in
+//! right- and left-handed coordinate systems, so they have a single version.
+//! Only camera matrices (`lookAt*`, `perspective*`, `orthographic*`) depend on
+//! handedness and come in `RH`/`LH` variants, which also take a `DepthRange`.
 
 const std = @import("std");
 
-pub const EulerOrder = enum {
-    xyz,
-    xzy,
-    yxz,
-    yzx,
-    zxy,
-    zyx,
-};
-
-pub const FrameConvention = enum {
-    intrinsic,
-    extrinsic,
-};
+// rotation conventions
+pub const euler = @import("euler.zig");
+pub const EulerOrder = euler.EulerOrder;
+pub const EulerFrame = euler.EulerFrame;
 
 pub const EaseType = enum {
     linear,
@@ -25,9 +20,9 @@ pub const EaseType = enum {
     ease_in_out,
 };
 
-/// `a` and `b` must be numeric types.
-/// `t` should be between 0 and 1.
-pub fn ease(a: anytype, b: anytype, t: f32, ease_type: EaseType) @TypeOf(a, b, t) {
+/// Eases from `a` to `b`. `a`, `b` and `t` must be floats (or comptime numbers)
+/// and resolve to a common type. `t` should be between 0 and 1.
+pub fn ease(a: anytype, b: anytype, t: anytype, ease_type: EaseType) @TypeOf(a, b, t) {
     return switch (ease_type) {
         .linear => std.math.lerp(a, b, t),
         .ease_in => std.math.lerp(a, b, t * t),
@@ -58,6 +53,7 @@ pub const Vec4 = vec.Vec4;
 // matrix namespace
 pub const matrix = @import("matrix.zig");
 pub const Mat = matrix.Mat;
+pub const DepthRange = matrix.DepthRange;
 
 // matrix builtins
 pub const Mat2f = matrix.Mat2f;

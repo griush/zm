@@ -55,7 +55,7 @@ fn upper3x3(m: zm.Mat4) zm.Mat3 {
 
 /// Transform a 3D point by a 4x4 matrix, performing the perspective divide.
 fn transformPoint(m: zm.Mat4, p: zm.Vec3) zm.Vec3 {
-    const h = m.multiplyVec(.{ .data = .{ p.data[0], p.data[1], p.data[2], 1 } });
+    const h = m.mulVec(.{ .data = .{ p.data[0], p.data[1], p.data[2], 1 } });
     return .{ .data = .{ h.data[0] / h.data[3], h.data[1] / h.data[3], h.data[2] / h.data[3] } };
 }
 
@@ -135,15 +135,15 @@ test "types have no hidden padding or overhead" {
 // vec
 // ---------------------------------------------------------------------------
 
-test "Vec.zero and Vec.init" {
+test "Vec.zero and Vec.splat" {
     try expectVecApprox(zm.Vec4{ .data = .{ 0, 0, 0, 0 } }, zm.Vec4.zero(), 0);
-    try expectVecApprox(zm.Vec3f{ .data = .{ 7, 7, 7 } }, zm.Vec3f.init(7), 0);
+    try expectVecApprox(zm.Vec3f{ .data = .{ 7, 7, 7 } }, zm.Vec3f.splat(7), 0);
     // arbitrary dimensions are supported
-    const v1 = zm.Vec(1, f64).init(2);
+    const v1 = zm.Vec(1, f64).splat(2);
     try testing.expectEqual(@as(f64, 2), v1.len());
-    const v8 = zm.Vec(8, f32).init(1);
+    const v8 = zm.Vec(8, f32).splat(1);
     try testing.expectApproxEqAbs(@as(f32, 8), v8.lenSq(), tol32);
-    const h = zm.Vec(3, f16).init(1);
+    const h = zm.Vec(3, f16).splat(1);
     try testing.expectEqual(@as(f16, 3), h.dot(h));
 }
 
@@ -178,9 +178,9 @@ test "Vec dot, lenSq, len" {
     try testing.expectApproxEqAbs(@as(f32, 8), v.dot(w), tol32);
 }
 
-test "Vec.norm f32" {
+test "Vec.normalize f32" {
     const v = zm.Vec2f{ .data = .{ 0, -3 } };
-    try expectVecApprox(zm.Vec2f{ .data = .{ 0, -1 } }, v.norm(), tol32);
+    try expectVecApprox(zm.Vec2f{ .data = .{ 0, -1 } }, v.normalize(), tol32);
 }
 
 test "Vec.angle is clamped against rounding" {
@@ -220,15 +220,14 @@ test "Vec.reflect in 3D preserves length" {
 test "Vec cross product is anticommutative and gives the right magnitude" {
     const a = zm.Vec3f{ .data = .{ 2, 0, 0 } };
     const b = zm.Vec3f{ .data = .{ 1, 3, 0 } };
-    const ab = a.crossRH(b);
-    const ba = b.crossRH(a);
+    const ab = a.cross(b);
+    const ba = b.cross(a);
     try expectVecApprox(ab.scale(-1), ba, tol32);
     try expectVecApprox(zm.Vec3f{ .data = .{ 0, 0, 6 } }, ab, tol32);
     // |a x b| = |a||b|sin(theta)
     try testing.expectApproxEqAbs(a.len() * b.len() * @sin(a.angle(b)), ab.len(), 1e-4);
-    // z x x = y (RH)
-    try expectVecApprox(y_axis, z_axis.crossRH(x_axis), tol64);
-    try expectVecApprox(y_axis.scale(-1), z_axis.crossLH(x_axis), tol64);
+    // z x x = y
+    try expectVecApprox(y_axis, z_axis.cross(x_axis), tol64);
 }
 
 // ---------------------------------------------------------------------------
@@ -282,26 +281,26 @@ test "Mat.transpose of a non-square matrix" {
     try expectMatApprox(a, t.transpose(), 0);
 }
 
-test "Mat.multiply of non-square matrices" {
+test "Mat.mul of non-square matrices" {
     const a = zm.Mat(2, 3, f64){ .data = .{ .{ 1, 2, 3 }, .{ 4, 5, 6 } } };
     const b = zm.Mat(3, 2, f64){ .data = .{ .{ 7, 8 }, .{ 9, 10 }, .{ 11, 12 } } };
-    const ab = a.multiply(b);
+    const ab = a.mul(b);
     try testing.expect(@TypeOf(ab) == zm.Mat2);
     try expectMatApprox(zm.Mat2{ .data = .{ .{ 58, 64 }, .{ 139, 154 } } }, ab, tol64);
-    const ba = b.multiply(a);
+    const ba = b.mul(a);
     try testing.expect(@TypeOf(ba) == zm.Mat3);
     try expectMatApprox(zm.Mat3{ .data = .{ .{ 39, 54, 69 }, .{ 49, 68, 87 }, .{ 59, 82, 105 } } }, ba, tol64);
     // identity is neutral
-    try expectMatApprox(a, zm.Mat2.identity().multiply(a), 0);
-    try expectMatApprox(a, a.multiply(zm.Mat3.identity()), 0);
+    try expectMatApprox(a, zm.Mat2.identity().mul(a), 0);
+    try expectMatApprox(a, a.mul(zm.Mat3.identity()), 0);
     // (AB)^T = B^T A^T
-    try expectMatApprox(ab.transpose(), b.transpose().multiply(a.transpose()), tol64);
+    try expectMatApprox(ab.transpose(), b.transpose().mul(a.transpose()), tol64);
 }
 
-test "Mat.multiplyVec" {
+test "Mat.mulVec" {
     const m = zm.Mat(2, 3, f32){ .data = .{ .{ 1, 0, 2 }, .{ -1, 3, 1 } } };
     const v = zm.Vec3f{ .data = .{ 3, 2, 1 } };
-    const r = m.multiplyVec(v);
+    const r = m.mulVec(v);
     try testing.expect(@TypeOf(r) == zm.Vec2f);
     try expectVecApprox(zm.Vec2f{ .data = .{ 5, 4 } }, r, tol32);
 }
@@ -334,7 +333,7 @@ test "Mat.determinant for sizes 1 through 5" {
     // det(AB) = det(A) det(B)
     const a = zm.Mat3{ .data = .{ .{ 1, 2, 0 }, .{ 0, 1, 3 }, .{ 4, 0, 1 } } };
     const b = zm.Mat3{ .data = .{ .{ 2, 0, 1 }, .{ 1, 1, 0 }, .{ 0, 3, 1 } } };
-    try testing.expectApproxEqAbs(a.determinant() * b.determinant(), a.multiply(b).determinant(), 1e-9);
+    try testing.expectApproxEqAbs(a.determinant() * b.determinant(), a.mul(b).determinant(), 1e-9);
 }
 
 test "Mat.minor removes the given row and column" {
@@ -350,12 +349,12 @@ test "Mat.inverse 2x2, 3x3, 4x4" {
     try expectMatApprox(zm.Mat2{ .data = .{ .{ 0.6, -0.7 }, .{ -0.2, 0.4 } } }, try m2.inverse(), tol64);
 
     const m3 = zm.Mat3{ .data = .{ .{ 6, 1, 1 }, .{ 4, -2, 5 }, .{ 2, 8, 7 } } };
-    try expectMatApprox(zm.Mat3.identity(), m3.multiply(try m3.inverse()), 1e-12);
+    try expectMatApprox(zm.Mat3.identity(), m3.mul(try m3.inverse()), 1e-12);
 
     const m4 = zm.Mat4f{ .data = .{ .{ 2, 0, 1, 3 }, .{ 1, 3, 0, 2 }, .{ 0, 1, 4, 1 }, .{ 1, 2, 1, 5 } } };
     const inv4 = try m4.inverse();
-    try expectMatApprox(zm.Mat4f.identity(), m4.multiply(inv4), tol32);
-    try expectMatApprox(zm.Mat4f.identity(), inv4.multiply(m4), tol32);
+    try expectMatApprox(zm.Mat4f.identity(), m4.mul(inv4), tol32);
+    try expectMatApprox(zm.Mat4f.identity(), inv4.mul(m4), tol32);
 }
 
 test "Mat.inverse of a singular matrix returns error.singular" {
@@ -370,9 +369,9 @@ test "Mat.fastInverse matches the generic inverse" {
 
     // typical affine model matrix
     const model = zm.Mat4f.translation(1, -2, 3)
-        .multiply(zm.Mat4f.rotationRH(zm.Vec3f{ .data = .{ 0, 1, 0 } }, 0.7))
-        .multiply(zm.Mat4f.scaling(2, 2, 0.5));
-    try expectMatApprox(zm.Mat4f.identity(), model.multiply(model.fastInverse()), tol32);
+        .mul(zm.Mat4f.rotation(zm.Vec3f{ .data = .{ 0, 1, 0 } }, 0.7))
+        .mul(zm.Mat4f.scaling(2, 2, 0.5));
+    try expectMatApprox(zm.Mat4f.identity(), model.mul(model.fastInverse()), tol32);
 }
 
 // ---------------------------------------------------------------------------
@@ -382,51 +381,35 @@ test "Mat.fastInverse matches the generic inverse" {
 test "Mat translation and translationVec3" {
     const t = zm.Mat4.translation(1, 2, 3);
     try expectMatApprox(t, zm.Mat4.translationVec3(.{ .data = .{ 1, 2, 3 } }), 0);
-    const p = t.multiplyVec(.{ .data = .{ 10, 20, 30, 1 } });
+    const p = t.mulVec(.{ .data = .{ 10, 20, 30, 1 } });
     try expectVecApprox(zm.Vec4{ .data = .{ 11, 22, 33, 1 } }, p, 0);
     // directions (w = 0) are not translated
-    const d = t.multiplyVec(.{ .data = .{ 1, 0, 0, 0 } });
+    const d = t.mulVec(.{ .data = .{ 1, 0, 0, 0 } });
     try expectVecApprox(zm.Vec4{ .data = .{ 1, 0, 0, 0 } }, d, 0);
 }
 
 test "Mat scaling and scalingVec3" {
     const s = zm.Mat4f.scaling(2, 3, 4);
     try expectMatApprox(s, zm.Mat4f.scalingVec3(.{ .data = .{ 2, 3, 4 } }), 0);
-    const p = s.multiplyVec(.{ .data = .{ 1, 1, 1, 1 } });
+    const p = s.mulVec(.{ .data = .{ 1, 1, 1, 1 } });
     try expectVecApprox(zm.Vec4f{ .data = .{ 2, 3, 4, 1 } }, p, 0);
     try testing.expectApproxEqAbs(@as(f32, 24), s.determinant(), tol32);
 }
 
-test "rotationRH rotates counter-clockwise about each axis" {
-    const rx = zm.Mat4.rotationRH(x_axis, pi / 2.0);
-    const ry = zm.Mat4.rotationRH(y_axis, pi / 2.0);
-    const rz = zm.Mat4.rotationRH(z_axis, pi / 2.0);
+test "rotation rotates counter-clockwise about each axis (right-hand rule)" {
+    const rx = zm.Mat4.rotation(x_axis, pi / 2.0);
+    const ry = zm.Mat4.rotation(y_axis, pi / 2.0);
+    const rz = zm.Mat4.rotation(z_axis, pi / 2.0);
     try expectVecApprox(z_axis, transformPoint(rx, y_axis), tol64); // y -> z
     try expectVecApprox(x_axis, transformPoint(ry, z_axis), tol64); // z -> x
     try expectVecApprox(y_axis, transformPoint(rz, x_axis), tol64); // x -> y
     // rotation matrices are orthonormal with det 1
-    const axis = (zm.Vec3{ .data = .{ 1, 2, 3 } }).norm();
-    const r = zm.Mat4.rotationRH(axis, 1.234);
-    try expectMatApprox(zm.Mat4.identity(), r.multiply(r.transpose()), 1e-12);
+    const axis = (zm.Vec3{ .data = .{ 1, 2, 3 } }).normalize();
+    const r = zm.Mat4.rotation(axis, 1.234);
+    try expectMatApprox(zm.Mat4.identity(), r.mul(r.transpose()), 1e-12);
     try testing.expectApproxEqAbs(@as(f64, 1), r.determinant(), 1e-12);
     // the axis is invariant
     try expectVecApprox(axis, transformPoint(r, axis), 1e-12);
-}
-
-test "rotationLH angle 0 returns identity" {
-    const r = zm.Mat4.rotationLH(z_axis, 0);
-    try expectMatApprox(zm.Mat4.identity(), r, tol64);
-    try expectMatApprox(zm.Mat4f.identity(), zm.Mat4f.rotationLH(zm.Vec3f{ .data = .{ 1, 0, 0 } }, 0), tol32);
-}
-
-test "rotationLH is the inverse (transpose) of rotationRH" {
-    const axis = (zm.Vec3{ .data = .{ -1, 0.5, 2 } }).norm();
-    const rh = zm.Mat4.rotationRH(axis, 0.8);
-    const lh = zm.Mat4.rotationLH(axis, 0.8);
-    try expectMatApprox(rh.transpose(), lh, 1e-12);
-    try expectMatApprox(zm.Mat4.identity(), rh.multiply(lh), 1e-12);
-    // 90 deg about z in LH maps x -> -y
-    try expectVecApprox(y_axis.scale(-1), transformPoint(zm.Mat4.rotationLH(z_axis, pi / 2.0), x_axis), tol64);
 }
 
 test "lookAtRH maps eye to origin and target onto -Z" {
@@ -446,7 +429,7 @@ test "lookAtRH maps eye to origin and target onto -Z" {
     try testing.expectApproxEqAbs(-eye2.distance(target2), t.data[2], 1e-12);
     // upper 3x3 is a rotation
     const r = upper3x3(v2);
-    try expectMatApprox(zm.Mat3.identity(), r.multiply(r.transpose()), 1e-12);
+    try expectMatApprox(zm.Mat3.identity(), r.mul(r.transpose()), 1e-12);
 }
 
 test "lookAtLH maps eye to origin and target onto +Z" {
@@ -458,52 +441,16 @@ test "lookAtLH maps eye to origin and target onto +Z" {
     const eye2 = zm.Vec3f{ .data = .{ 3, 4, -2 } };
     const target2 = zm.Vec3f{ .data = .{ -1, 0.5, 7 } };
     const v2 = zm.Mat4f.lookAtLH(eye2, target2, .{ .data = .{ 0, 1, 0 } });
-    const t = v2.multiplyVec(.{ .data = .{ target2.data[0], target2.data[1], target2.data[2], 1 } });
+    const t = v2.mulVec(.{ .data = .{ target2.data[0], target2.data[1], target2.data[2], 1 } });
     try testing.expectApproxEqAbs(@as(f32, 0), t.data[0], tol32);
     try testing.expectApproxEqAbs(@as(f32, 0), t.data[1], tol32);
     try testing.expectApproxEqAbs(eye2.distance(target2), t.data[2], tol32);
 }
 
-test "orthographicRH maps the view box to the NDC cube" {
-    const m = zm.Mat4.orthographicRH(-4, 2, -1, 3, 0.5, 10);
-    try expectVecApprox(zm.Vec3{ .data = .{ -1, -1, -1 } }, transformPoint(m, .{ .data = .{ -4, -1, -0.5 } }), tol64);
-    try expectVecApprox(zm.Vec3{ .data = .{ 1, 1, 1 } }, transformPoint(m, .{ .data = .{ 2, 3, -10 } }), tol64);
-}
-
-test "orthographicLH maps the view box to the NDC cube" {
-    const m = zm.Mat4f.orthographicLH(-4, 2, -1, 3, 0.5, 10);
-    const lo = m.multiplyVec(.{ .data = .{ -4, -1, 0.5, 1 } });
-    const hi = m.multiplyVec(.{ .data = .{ 2, 3, 10, 1 } });
-    try expectVecApprox(zm.Vec4f{ .data = .{ -1, -1, -1, 1 } }, lo, tol32);
-    try expectVecApprox(zm.Vec4f{ .data = .{ 1, 1, 1, 1 } }, hi, tol32);
-}
-
-test "perspectiveRH maps near/far planes to -1/1" {
-    const near = 0.1;
-    const far = 100.0;
-    const m = zm.Mat4.perspectiveRH(pi / 2.0, 16.0 / 9.0, near, far);
-    try testing.expectApproxEqAbs(@as(f64, -1), transformPoint(m, .{ .data = .{ 0, 0, -near } }).data[2], 1e-9);
-    try testing.expectApproxEqAbs(@as(f64, 1), transformPoint(m, .{ .data = .{ 0, 0, -far } }).data[2], 1e-9);
-    // with fov = 90deg, a point at 45deg up lands on the top edge
-    try testing.expectApproxEqAbs(@as(f64, 1), transformPoint(m, .{ .data = .{ 0, 5, -5 } }).data[1], 1e-12);
-    // aspect squashes x
-    try testing.expectApproxEqAbs(@as(f64, 9.0 / 16.0), transformPoint(m, .{ .data = .{ 5, 0, -5 } }).data[0], 1e-12);
-}
-
-test "perspectiveLH maps near/far planes to -1/1" {
-    const near = 0.1;
-    const far = 100.0;
-    const m = zm.Mat4.perspectiveLH(pi / 3.0, 1.0, near, far);
-    try testing.expectApproxEqAbs(@as(f64, -1), transformPoint(m, .{ .data = .{ 0, 0, near } }).data[2], 1e-9);
-    try testing.expectApproxEqAbs(@as(f64, 1), transformPoint(m, .{ .data = .{ 0, 0, far } }).data[2], 1e-9);
-    const top = transformPoint(m, .{ .data = .{ 0, @tan(pi / 6.0) * 7, 7 } });
-    try testing.expectApproxEqAbs(@as(f64, 1), top.data[1], 1e-12);
-}
-
-test "fromQuaternion matches rotationRH" {
-    const axis = (zm.Vec3{ .data = .{ 0.3, -1, 0.2 } }).norm();
-    const q = zm.Quaterniond.fromAxisAngleRH(axis, 2.1);
-    try expectMatApprox(zm.Mat4.rotationRH(axis, 2.1), zm.Mat4.fromQuaternion(q), 1e-12);
+test "Mat4.fromQuaternion matches rotation" {
+    const axis = (zm.Vec3{ .data = .{ 0.3, -1, 0.2 } }).normalize();
+    const q = zm.Quaterniond.fromAxisAngle(axis, 2.1);
+    try expectMatApprox(zm.Mat4.rotation(axis, 2.1), zm.Mat4.fromQuaternion(q), 1e-12);
     try expectMatApprox(zm.Mat4.identity(), zm.Mat4.fromQuaternion(zm.Quaterniond.identity()), 0);
 }
 
@@ -518,96 +465,32 @@ test "Quaternion identity, init, fromVec3" {
     try expectQuatApprox(zm.Quaterniond.init(4, 1, 2, 3), q, 0);
 }
 
-test "fromAxisAngleRH normalizes the axis" {
-    const q = zm.Quaterniond.fromAxisAngleRH(.{ .data = .{ 0, 0, 10 } }, pi / 2.0);
-    try expectQuatApprox(zm.Quaterniond.init(@cos(pi / 4.0), 0, 0, @sin(pi / 4.0)), q, tol64);
-    try testing.expectApproxEqAbs(@as(f64, 1), q.dot(q), tol64);
-}
-
-test "fromAxisAngleLH matches rotationLH" {
-    const axis = (zm.Vec3{ .data = .{ 1, 1, 0 } }).norm();
-    const q = zm.Quaterniond.fromAxisAngleLH(axis, 0.9);
-    try expectMatApprox(zm.Mat4.rotationLH(axis, 0.9), zm.Mat4.fromQuaternion(q), 1e-12);
-}
-
-fn eulerMatrix(comptime handed: enum { rh, lh }, angles: zm.Vec3, order: zm.EulerOrder, frame: zm.FrameConvention) zm.Mat4 {
-    const rot = if (handed == .rh) zm.Mat4.rotationRH else zm.Mat4.rotationLH;
-    const rx = rot(x_axis, angles.data[0]);
-    const ry = rot(y_axis, angles.data[1]);
-    const rz = rot(z_axis, angles.data[2]);
-    const a, const b, const c = switch (order) {
-        .xyz => .{ rx, ry, rz },
-        .xzy => .{ rx, rz, ry },
-        .yxz => .{ ry, rx, rz },
-        .yzx => .{ ry, rz, rx },
-        .zxy => .{ rz, rx, ry },
-        .zyx => .{ rz, ry, rx },
-    };
-    return switch (frame) {
-        .intrinsic => a.multiply(b).multiply(c),
-        .extrinsic => c.multiply(b).multiply(a),
-    };
-}
-
-test "fromEulerAnglesRH matches matrix composition for every order and frame" {
-    const angles = zm.Vec3{ .data = .{ 0.3, -1.1, 2.4 } };
-    inline for (@typeInfo(zm.EulerOrder).@"enum".field_values) |of| {
-        inline for (@typeInfo(zm.FrameConvention).@"enum".field_values) |ff| {
-            const order: zm.EulerOrder = @fromBackingInt(@intCast(of));
-            const frame: zm.FrameConvention = @fromBackingInt(@intCast(ff));
-            const q = zm.Quaterniond.fromEulerAnglesRH(angles, order, frame);
-            try expectMatApprox(eulerMatrix(.rh, angles, order, frame), zm.Mat4.fromQuaternion(q), 1e-12);
-        }
-    }
-}
-
-test "fromEulerAnglesLH matches matrix composition for every order and frame" {
-    const angles = zm.Vec3{ .data = .{ -0.7, 0.4, 1.9 } };
-    inline for (@typeInfo(zm.EulerOrder).@"enum".field_values) |of| {
-        inline for (@typeInfo(zm.FrameConvention).@"enum".field_values) |ff| {
-            const order: zm.EulerOrder = @fromBackingInt(@intCast(of));
-            const frame: zm.FrameConvention = @fromBackingInt(@intCast(ff));
-            const q = zm.Quaterniond.fromEulerAnglesLH(angles, order, frame);
-            try expectMatApprox(eulerMatrix(.lh, angles, order, frame), zm.Mat4.fromQuaternion(q), 1e-12);
-        }
-    }
-}
-
-test "extrinsic xyz equals intrinsic zyx" {
-    const angles = zm.Vec3{ .data = .{ 0.5, 0.6, 0.7 } };
-    const ext = zm.Quaterniond.fromEulerAnglesRH(angles, .xyz, .extrinsic);
-    const x = zm.Quaterniond.fromAxisAngleRH(x_axis, 0.5);
-    const y = zm.Quaterniond.fromAxisAngleRH(y_axis, 0.6);
-    const z = zm.Quaterniond.fromAxisAngleRH(z_axis, 0.7);
-    try expectQuatApprox(z.multiply(y).multiply(x), ext, tol64);
-}
-
 test "fromMat3 round-trips through every branch" {
     // trace > 0, and the three 180-degree cases where each diagonal element dominates
     const cases = [_]struct { axis: zm.Vec3, angle: f64 }{
-        .{ .axis = (zm.Vec3{ .data = .{ 1, 2, 3 } }).norm(), .angle = 0.5 },
+        .{ .axis = (zm.Vec3{ .data = .{ 1, 2, 3 } }).normalize(), .angle = 0.5 },
         .{ .axis = x_axis, .angle = pi },
         .{ .axis = y_axis, .angle = pi },
         .{ .axis = z_axis, .angle = pi },
-        .{ .axis = (zm.Vec3{ .data = .{ 1, 0.1, 0.1 } }).norm(), .angle = 3.0 },
-        .{ .axis = (zm.Vec3{ .data = .{ 0.1, 1, 0.1 } }).norm(), .angle = 3.0 },
-        .{ .axis = (zm.Vec3{ .data = .{ 0.1, 0.1, 1 } }).norm(), .angle = 3.0 },
+        .{ .axis = (zm.Vec3{ .data = .{ 1, 0.1, 0.1 } }).normalize(), .angle = 3.0 },
+        .{ .axis = (zm.Vec3{ .data = .{ 0.1, 1, 0.1 } }).normalize(), .angle = 3.0 },
+        .{ .axis = (zm.Vec3{ .data = .{ 0.1, 0.1, 1 } }).normalize(), .angle = 3.0 },
     };
     for (cases) |cs| {
-        const expected = zm.Quaterniond.fromAxisAngleRH(cs.axis, cs.angle);
-        const m4 = zm.Mat4.rotationRH(cs.axis, cs.angle);
+        const expected = zm.Quaterniond.fromAxisAngle(cs.axis, cs.angle);
+        const m4 = zm.Mat4.rotation(cs.axis, cs.angle);
         try expectSameRotation(expected, zm.Quaterniond.fromMat3(upper3x3(m4)), 1e-12);
         try expectSameRotation(expected, zm.Quaterniond.fromMat4(m4), 1e-12);
     }
 }
 
 test "fromMat4 ignores translation" {
-    const q = zm.Quaterniond.fromAxisAngleRH(y_axis, 1.0);
-    const m = zm.Mat4.translation(5, 6, 7).multiply(zm.Mat4.fromQuaternion(q));
+    const q = zm.Quaterniond.fromAxisAngle(y_axis, 1.0);
+    const m = zm.Mat4.translation(5, 6, 7).mul(zm.Mat4.fromQuaternion(q));
     try expectSameRotation(q, zm.Quaterniond.fromMat4(m), 1e-12);
 }
 
-test "Quaternion add, sub, scale, scaleAssign, neg, dot" {
+test "Quaternion arithmetic and its assign variants" {
     const a = zm.Quaternionf.init(1, 2, 3, 4);
     const b = zm.Quaternionf.init(-1, 0.5, 2, -3);
     try expectQuatApprox(zm.Quaternionf.init(0, 2.5, 5, 1), a.add(b), 0);
@@ -617,44 +500,60 @@ test "Quaternion add, sub, scale, scaleAssign, neg, dot" {
     try testing.expectApproxEqAbs(@as(f32, -1 + 1 + 6 - 12), a.dot(b), 0);
 
     var c = a;
-    const ret = c.scaleAssign(3);
+    c.scaleAssign(3);
     try expectQuatApprox(a.scale(3), c, 0);
-    try expectQuatApprox(c, ret, 0);
+    c = a;
+    c.addAssign(b);
+    try expectQuatApprox(a.add(b), c, 0);
+    c = a;
+    c.subAssign(b);
+    try expectQuatApprox(a.sub(b), c, 0);
+    c = a;
+    c.mulAssign(b);
+    try expectQuatApprox(a.mul(b), c, 0);
+    c = a;
+    c.lerpAssign(b, 0.25);
+    try expectQuatApprox(a.lerp(b, 0.25), c, 0);
 }
 
-test "Quaternion.normalize" {
-    var q = zm.Quaterniond.init(0, 3, 0, 4);
-    q.normalize();
-    try expectQuatApprox(zm.Quaterniond.init(0, 0.6, 0, 0.8), q, tol64);
-    // zero quaternion falls back to identity
-    var z = zm.Quaterniond.init(0, 0, 0, 0);
-    z.normalize();
-    try expectQuatApprox(zm.Quaterniond.identity(), z, 0);
+test "Quaternion len, lenSq, isNormalized" {
+    const q = zm.Quaterniond.init(0, 3, 0, 4);
+    try testing.expectApproxEqAbs(@as(f64, 25), q.lenSq(), 0);
+    try testing.expectApproxEqAbs(@as(f64, 5), q.len(), tol64);
+    try testing.expect(!q.isNormalized());
+    try testing.expect(zm.Quaterniond.identity().isNormalized());
+    try testing.expect(zm.Quaternionf.fromAxisAngle(.{ .data = .{ 0, 1, 0 } }, 1.3).isNormalized());
+}
+
+test "Quaternion.normalize returns a copy" {
+    const q = zm.Quaterniond.init(0, 3, 0, 4);
+    const n = q.normalize();
+    try expectQuatApprox(zm.Quaterniond.init(0, 0.6, 0, 0.8), n, tol64);
+    try expectQuatApprox(zm.Quaterniond.init(0, 3, 0, 4), q, 0); // unchanged
+    try testing.expect(n.isNormalized());
 }
 
 test "Quaternion.conjugate and inverse" {
     const q = zm.Quaterniond.init(1, 2, 3, 4);
     try expectQuatApprox(zm.Quaterniond.init(1, -2, -3, -4), q.conjugate(), 0);
-    try expectQuatApprox(zm.Quaterniond.identity(), q.multiply(q.inverse()), tol64);
-    try expectQuatApprox(zm.Quaterniond.identity(), q.inverse().multiply(q), tol64);
+    try expectQuatApprox(zm.Quaterniond.identity(), q.mul(q.inverse()), tol64);
+    try expectQuatApprox(zm.Quaterniond.identity(), q.inverse().mul(q), tol64);
     // unit quaternion: inverse == conjugate
-    const u = zm.Quaterniond.fromAxisAngleRH(x_axis, 0.4);
+    const u = zm.Quaterniond.fromAxisAngle(x_axis, 0.4);
     try expectQuatApprox(u.conjugate(), u.inverse(), tol64);
-    // zero quaternion: identity fallback
-    try expectQuatApprox(zm.Quaterniond.identity(), zm.Quaterniond.init(0, 0, 0, 0).inverse(), 0);
 }
 
-test "Quaternion.multiply composes rotations like matrices" {
-    const a = zm.Quaterniond.fromAxisAngleRH(x_axis, 0.3);
-    const b = zm.Quaterniond.fromAxisAngleRH(z_axis, 1.2);
-    const m = zm.Mat4.fromQuaternion(a).multiply(zm.Mat4.fromQuaternion(b));
-    try expectMatApprox(m, zm.Mat4.fromQuaternion(a.multiply(b)), 1e-12);
+test "Quaternion.mul composes rotations like matrices" {
+    const a = zm.Quaterniond.fromAxisAngle(x_axis, 0.3);
+    const b = zm.Quaterniond.fromAxisAngle(z_axis, 1.2);
+    const m = zm.Mat4.fromQuaternion(a).mul(zm.Mat4.fromQuaternion(b));
+    try expectMatApprox(m, zm.Mat4.fromQuaternion(a.mul(b)), 1e-12);
     // Hamilton product basis: i*j = k
     const i = zm.Quaternionf.init(0, 1, 0, 0);
     const j = zm.Quaternionf.init(0, 0, 1, 0);
-    try expectQuatApprox(zm.Quaternionf.init(0, 0, 0, 1), i.multiply(j), 0);
-    try expectQuatApprox(zm.Quaternionf.init(0, 0, 0, -1), j.multiply(i), 0);
-    try expectQuatApprox(zm.Quaternionf.init(-1, 0, 0, 0), i.multiply(i), 0);
+    try expectQuatApprox(zm.Quaternionf.init(0, 0, 0, 1), i.mul(j), 0);
+    try expectQuatApprox(zm.Quaternionf.init(0, 0, 0, -1), j.mul(i), 0);
+    try expectQuatApprox(zm.Quaternionf.init(-1, 0, 0, 0), i.mul(i), 0);
 }
 
 test "Quaternion.lerp" {
@@ -667,30 +566,30 @@ test "Quaternion.lerp" {
 
 test "Quaternion.slerp follows the great arc" {
     const a = zm.Quaterniond.identity();
-    const b = zm.Quaterniond.fromAxisAngleRH(z_axis, pi / 2.0);
+    const b = zm.Quaterniond.fromAxisAngle(z_axis, pi / 2.0);
     try expectQuatApprox(a, a.slerp(b, 0), 1e-12);
     try expectQuatApprox(b, a.slerp(b, 1), 1e-12);
     const mid = a.slerp(b, 0.5);
-    try expectQuatApprox(zm.Quaterniond.fromAxisAngleRH(z_axis, pi / 4.0), mid, 1e-12);
+    try expectQuatApprox(zm.Quaterniond.fromAxisAngle(z_axis, pi / 4.0), mid, 1e-12);
     try testing.expectApproxEqAbs(@as(f64, 1), mid.dot(mid), 1e-12);
 }
 
 test "Quaternion.slerp takes the shortest path when dot < 0" {
     const a = zm.Quaterniond.identity();
-    const b = zm.Quaterniond.fromAxisAngleRH(z_axis, pi / 2.0).neg(); // same rotation, opposite hemisphere
+    const b = zm.Quaterniond.fromAxisAngle(z_axis, pi / 2.0).neg(); // same rotation, opposite hemisphere
     const mid = a.slerp(b, 0.5);
-    try expectSameRotation(zm.Quaterniond.fromAxisAngleRH(z_axis, pi / 4.0), mid, 1e-12);
+    try expectSameRotation(zm.Quaterniond.fromAxisAngle(z_axis, pi / 4.0), mid, 1e-12);
 }
 
 test "Quaternion.slerp of nearly-identical rotations (linear fallback)" {
-    const a = zm.Quaterniond.fromAxisAngleRH(y_axis, 0.3);
-    const b = zm.Quaterniond.fromAxisAngleRH(y_axis, 0.31);
+    const a = zm.Quaterniond.fromAxisAngle(y_axis, 0.3);
+    const b = zm.Quaterniond.fromAxisAngle(y_axis, 0.31);
     const mid = a.slerp(b, 0.5);
-    try expectSameRotation(zm.Quaterniond.fromAxisAngleRH(y_axis, 0.305), mid, 1e-6);
+    try expectSameRotation(zm.Quaterniond.fromAxisAngle(y_axis, 0.305), mid, 1e-6);
     // also from the opposite hemisphere: must not collapse towards zero
     const mid_neg = a.slerp(b.neg(), 0.5);
     try testing.expectApproxEqAbs(@as(f64, 1), mid_neg.dot(mid_neg), 1e-4);
-    try expectSameRotation(zm.Quaterniond.fromAxisAngleRH(y_axis, 0.305), mid_neg, 1e-6);
+    try expectSameRotation(zm.Quaterniond.fromAxisAngle(y_axis, 0.305), mid_neg, 1e-6);
 }
 
 // ---------------------------------------------------------------------------
@@ -715,16 +614,16 @@ test "AABB init, center, size" {
 }
 
 test "AABB.intersects 3D" {
-    const a = zm.AABBf.init(zm.Vec3f.zero(), zm.Vec3f.init(1));
-    try testing.expect(a.intersects(zm.AABBf.init(zm.Vec3f.init(0.5), zm.Vec3f.init(2))));
+    const a = zm.AABBf.init(zm.Vec3f.zero(), zm.Vec3f.splat(1));
+    try testing.expect(a.intersects(zm.AABBf.init(zm.Vec3f.splat(0.5), zm.Vec3f.splat(2))));
     // touching faces count as intersecting
     try testing.expect(a.intersects(zm.AABBf.init(.{ .data = .{ 1, 0, 0 } }, .{ .data = .{ 2, 1, 1 } })));
     // one box fully inside the other
-    try testing.expect(a.intersects(zm.AABBf.init(zm.Vec3f.init(0.25), zm.Vec3f.init(0.75))));
+    try testing.expect(a.intersects(zm.AABBf.init(zm.Vec3f.splat(0.25), zm.Vec3f.splat(0.75))));
     // separated along each axis, on each side
     for (0..3) |axis| {
         var lo = zm.Vec3f.zero();
-        var hi = zm.Vec3f.init(1);
+        var hi = zm.Vec3f.splat(1);
         lo.data[axis] = 2;
         hi.data[axis] = 3;
         try testing.expect(!a.intersects(zm.AABBf.init(lo, hi)));
@@ -735,12 +634,12 @@ test "AABB.intersects 3D" {
 }
 
 test "AABB.containsPoint 3D" {
-    const a = zm.AABBd.init(zm.Vec3.zero(), zm.Vec3.init(1));
-    try testing.expect(a.containsPoint(zm.Vec3.init(0.5)));
-    try testing.expect(a.containsPoint(zm.Vec3.init(1))); // edge
+    const a = zm.AABBd.init(zm.Vec3.zero(), zm.Vec3.splat(1));
+    try testing.expect(a.containsPoint(zm.Vec3.splat(0.5)));
+    try testing.expect(a.containsPoint(zm.Vec3.splat(1))); // edge
     try testing.expect(a.containsPoint(zm.Vec3.zero())); // corner
     for (0..3) |axis| {
-        var p = zm.Vec3.init(0.5);
+        var p = zm.Vec3.splat(0.5);
         p.data[axis] = 1.5;
         try testing.expect(!a.containsPoint(p));
         p.data[axis] = -0.5;
@@ -749,11 +648,11 @@ test "AABB.containsPoint 3D" {
 }
 
 test "AABB.containsAABB" {
-    const outer = zm.AABBd.init(zm.Vec3.zero(), zm.Vec3.init(10));
-    try testing.expect(outer.containsAABB(zm.AABBd.init(zm.Vec3.init(1), zm.Vec3.init(2))));
+    const outer = zm.AABBd.init(zm.Vec3.zero(), zm.Vec3.splat(10));
+    try testing.expect(outer.containsAABB(zm.AABBd.init(zm.Vec3.splat(1), zm.Vec3.splat(2))));
     try testing.expect(outer.containsAABB(outer));
-    try testing.expect(!outer.containsAABB(zm.AABBd.init(zm.Vec3.init(5), zm.Vec3.init(11))));
-    try testing.expect(!outer.containsAABB(zm.AABBd.init(zm.Vec3.init(-1), zm.Vec3.init(5))));
+    try testing.expect(!outer.containsAABB(zm.AABBd.init(zm.Vec3.splat(5), zm.Vec3.splat(11))));
+    try testing.expect(!outer.containsAABB(zm.AABBd.init(zm.Vec3.splat(-1), zm.Vec3.splat(5))));
 }
 
 test "AABB 2D" {
@@ -771,15 +670,368 @@ test "AABB 2D" {
 
 test "AABB in N dimensions and non-default float types" {
     const B4 = zm.AABB(4, f64);
-    const a = B4.init(zm.Vec4.zero(), zm.Vec4.init(1));
-    try testing.expect(a.containsPoint(zm.Vec4.init(0.5)));
+    const a = B4.init(zm.Vec4.zero(), zm.Vec4.splat(1));
+    try testing.expect(a.containsPoint(zm.Vec4.splat(0.5)));
     try testing.expect(!a.containsPoint(.{ .data = .{ 0.5, 0.5, 0.5, 2 } }));
-    try testing.expect(!a.intersects(B4.init(.{ .data = .{ 0, 0, 0, 2 } }, zm.Vec4.init(3))));
+    try testing.expect(!a.intersects(B4.init(.{ .data = .{ 0, 0, 0, 2 } }, zm.Vec4.splat(3))));
 
     const B1h = zm.AABB(1, f16);
     const s = B1h.init(.{ .data = .{-1} }, .{ .data = .{1} });
     try testing.expect(s.containsPoint(.{ .data = .{0} }));
     try testing.expectEqual(@as(f16, 2), s.size().data[0]);
+}
+
+// ---------------------------------------------------------------------------
+// handedness: cross and rotation are convention-free
+// ---------------------------------------------------------------------------
+
+test "cross of basis vectors cycles x -> y -> z" {
+    try expectVecApprox(z_axis, x_axis.cross(y_axis), 0);
+    try expectVecApprox(x_axis, y_axis.cross(z_axis), 0);
+    try expectVecApprox(y_axis, z_axis.cross(x_axis), 0);
+    try expectVecApprox(z_axis.scale(-1), y_axis.cross(x_axis), 0);
+    // result is orthogonal to both inputs
+    const a = zm.Vec3{ .data = .{ 1, 2, 3 } };
+    const b = zm.Vec3{ .data = .{ -2, 0.5, 4 } };
+    try testing.expectApproxEqAbs(@as(f64, 0), a.cross(b).dot(a), tol64);
+    try testing.expectApproxEqAbs(@as(f64, 0), a.cross(b).dot(b), tol64);
+}
+
+test "rotation matches the GLM / DirectXMath elemental rotation matrices" {
+    // GLM's rotate() and DirectXMath's XMMatrixRotationX/Y/Z (transposed, since
+    // DirectXMath uses row vectors) both produce exactly these matrices.
+    const t = 0.7;
+    const c = @cos(t);
+    const s = @sin(t);
+    try expectMatApprox(zm.Mat3{ .data = .{ .{ 1, 0, 0 }, .{ 0, c, -s }, .{ 0, s, c } } }, zm.Mat3.rotation(x_axis, t), tol64);
+    try expectMatApprox(zm.Mat3{ .data = .{ .{ c, 0, s }, .{ 0, 1, 0 }, .{ -s, 0, c } } }, zm.Mat3.rotation(y_axis, t), tol64);
+    try expectMatApprox(zm.Mat3{ .data = .{ .{ c, -s, 0 }, .{ s, c, 0 }, .{ 0, 0, 1 } } }, zm.Mat3.rotation(z_axis, t), tol64);
+}
+
+test "Mat3.rotation equals the upper 3x3 of Mat4.rotation" {
+    const axis = (zm.Vec3{ .data = .{ 2, -1, 0.5 } }).normalize();
+    const m4 = zm.Mat4.rotation(axis, -2.2);
+    try expectMatApprox(upper3x3(m4), zm.Mat3.rotation(axis, -2.2), 0);
+    // the 4x4 version has no translation and a unit w
+    try expectVecApprox(zm.Vec4{ .data = .{ 0, 0, 0, 1 } }, .{ .data = m4.data[3] }, 0);
+    try testing.expectEqual(@as(f64, 0), m4.data[0][3]);
+}
+
+test "rotation by -angle is the inverse (transpose)" {
+    const axis = (zm.Vec3f{ .data = .{ -1, 0.5, 2 } }).normalize();
+    const r = zm.Mat3f.rotation(axis, 0.8);
+    const r_inv = zm.Mat3f.rotation(axis, -0.8);
+    try expectMatApprox(r.transpose(), r_inv, tol32);
+    try expectMatApprox(zm.Mat3f.identity(), r.mul(r_inv), tol32);
+}
+
+test "Mat3.fromQuaternion matches Mat3.rotation" {
+    const axis = (zm.Vec3{ .data = .{ 0.3, -1, 0.2 } }).normalize();
+    const q = zm.Quaterniond.fromAxisAngle(axis, 2.1);
+    try expectMatApprox(zm.Mat3.rotation(axis, 2.1), zm.Mat3.fromQuaternion(q), 1e-12);
+}
+
+test "Vec.isNormalized" {
+    try testing.expect(x_axis.isNormalized());
+    try testing.expect((zm.Vec3f{ .data = .{ 1, 2, 3 } }).normalize().isNormalized());
+    try testing.expect(!(zm.Vec3{ .data = .{ 1, 1, 0 } }).isNormalized());
+    try testing.expect(!zm.Vec2.zero().isNormalized());
+    // tolerance scales with the float type
+    try testing.expect((zm.Vec2f{ .data = .{ 1 + 1e-5, 0 } }).isNormalized());
+    try testing.expect(!(zm.Vec2{ .data = .{ 1 + 1e-5, 0 } }).isNormalized());
+}
+
+// ---------------------------------------------------------------------------
+// camera matrices: lookAt handedness, projection depth ranges
+// ---------------------------------------------------------------------------
+
+test "lookAtLH is lookAtRH with x and z flipped (matches DirectXMath)" {
+    // XMMatrixLookAtLH and XMMatrixLookAtRH differ exactly by negating the
+    // camera's x and z axes.
+    const eye = zm.Vec3{ .data = .{ 3, 4, -2 } };
+    const target = zm.Vec3{ .data = .{ -1, 0.5, 7 } };
+    const flip = zm.Mat4.scaling(-1, 1, -1);
+    try expectMatApprox(flip.mul(zm.Mat4.lookAtRH(eye, target, y_axis)), zm.Mat4.lookAtLH(eye, target, y_axis), 1e-12);
+}
+
+test "DepthRange.ndc" {
+    try testing.expectEqual(.{ @as(f32, -1), @as(f32, 1) }, zm.DepthRange.minus_one_to_one.ndc(f32));
+    try testing.expectEqual(.{ @as(f64, 0), @as(f64, 1) }, zm.DepthRange.zero_to_one.ndc(f64));
+    try testing.expectEqual(.{ @as(f64, 1), @as(f64, 0) }, zm.DepthRange.one_to_zero.ndc(f64));
+}
+
+const all_depth_ranges = [_]zm.DepthRange{ .minus_one_to_one, .zero_to_one, .one_to_zero };
+
+test "perspective maps near and far to the chosen depth range, both handednesses" {
+    const near = 0.1;
+    const far = 100.0;
+    for (all_depth_ranges) |depth| {
+        const zn, const zf = depth.ndc(f64);
+        const rh = zm.Mat4.perspectiveRH(pi / 2.0, 16.0 / 9.0, near, far, depth);
+        const lh = zm.Mat4.perspectiveLH(pi / 2.0, 16.0 / 9.0, near, far, depth);
+        try testing.expectApproxEqAbs(zn, transformPoint(rh, .{ .data = .{ 0, 0, -near } }).data[2], 1e-9);
+        try testing.expectApproxEqAbs(zf, transformPoint(rh, .{ .data = .{ 0, 0, -far } }).data[2], 1e-9);
+        try testing.expectApproxEqAbs(zn, transformPoint(lh, .{ .data = .{ 0, 0, near } }).data[2], 1e-9);
+        try testing.expectApproxEqAbs(zf, transformPoint(lh, .{ .data = .{ 0, 0, far } }).data[2], 1e-9);
+        // with fov = 90deg, a point at 45deg up lands on the top edge; aspect squashes x
+        try testing.expectApproxEqAbs(@as(f64, 1), transformPoint(rh, .{ .data = .{ 0, 5, -5 } }).data[1], 1e-12);
+        try testing.expectApproxEqAbs(@as(f64, 9.0 / 16.0), transformPoint(lh, .{ .data = .{ 5, 0, 5 } }).data[0], 1e-12);
+        // depth changes monotonically from near to far
+        const mid = transformPoint(rh, .{ .data = .{ 0, 0, -10 } }).data[2];
+        try testing.expect((mid - zn) * (zf - mid) > 0);
+    }
+}
+
+test "perspective matches GLM and DirectXMath reference matrices" {
+    const fov: f64 = 1.1;
+    const aspect: f64 = 1.5;
+    const n: f64 = 0.5;
+    const f: f64 = 50.0;
+    const h = 1 / @tan(fov / 2.0);
+    const w = h / aspect;
+
+    // GLM perspectiveRH_NO (OpenGL default)
+    try expectMatApprox(zm.Mat4{ .data = .{
+        .{ w, 0, 0, 0 },
+        .{ 0, h, 0, 0 },
+        .{ 0, 0, -(f + n) / (f - n), -2 * f * n / (f - n) },
+        .{ 0, 0, -1, 0 },
+    } }, zm.Mat4.perspectiveRH(fov, aspect, n, f, .minus_one_to_one), 1e-12);
+
+    // GLM perspectiveRH_ZO == DirectXMath XMMatrixPerspectiveFovRH (transposed)
+    try expectMatApprox(zm.Mat4{ .data = .{
+        .{ w, 0, 0, 0 },
+        .{ 0, h, 0, 0 },
+        .{ 0, 0, f / (n - f), n * f / (n - f) },
+        .{ 0, 0, -1, 0 },
+    } }, zm.Mat4.perspectiveRH(fov, aspect, n, f, .zero_to_one), 1e-12);
+
+    // GLM perspectiveLH_ZO == DirectXMath XMMatrixPerspectiveFovLH (transposed)
+    try expectMatApprox(zm.Mat4{ .data = .{
+        .{ w, 0, 0, 0 },
+        .{ 0, h, 0, 0 },
+        .{ 0, 0, f / (f - n), -n * f / (f - n) },
+        .{ 0, 0, 1, 0 },
+    } }, zm.Mat4.perspectiveLH(fov, aspect, n, f, .zero_to_one), 1e-12);
+
+    // GLM perspectiveLH_NO
+    try expectMatApprox(zm.Mat4{ .data = .{
+        .{ w, 0, 0, 0 },
+        .{ 0, h, 0, 0 },
+        .{ 0, 0, (f + n) / (f - n), -2 * f * n / (f - n) },
+        .{ 0, 0, 1, 0 },
+    } }, zm.Mat4.perspectiveLH(fov, aspect, n, f, .minus_one_to_one), 1e-12);
+
+    // reversed-Z is zero_to_one with near and far swapped
+    try expectMatApprox(zm.Mat4.perspectiveRH(fov, aspect, f, n, .zero_to_one), zm.Mat4.perspectiveRH(fov, aspect, n, f, .one_to_zero), 1e-12);
+}
+
+test "perspective with an infinite far plane" {
+    const inf = std.math.inf(f64);
+    const n = 0.1;
+    // GLM infinitePerspectiveRH (OpenGL depth)
+    const gl = zm.Mat4.perspectiveRH(1.0, 1.0, n, inf, .minus_one_to_one);
+    try testing.expectEqual(@as(f64, -1), gl.data[2][2]);
+    try testing.expectApproxEqAbs(@as(f64, -2 * n), gl.data[2][3], tol64);
+    // matches the limit of a very distant far plane
+    try expectMatApprox(zm.Mat4.perspectiveRH(1.0, 1.0, n, 1e12, .zero_to_one), zm.Mat4.perspectiveRH(1.0, 1.0, n, inf, .zero_to_one), 1e-9);
+    try expectMatApprox(zm.Mat4.perspectiveLH(1.0, 1.0, n, 1e12, .minus_one_to_one), zm.Mat4.perspectiveLH(1.0, 1.0, n, inf, .minus_one_to_one), 1e-9);
+
+    // infinite reversed-Z: near -> 1, depth = near / distance, never reaches 0
+    const rev = zm.Mat4f.perspectiveRH(1.0, 1.0, n, std.math.inf(f32), .one_to_zero);
+    try testing.expectEqual(@as(f32, 0), rev.data[2][2]);
+    for ([_]f32{ 0.1, 1, 10, 1e3, 1e6 }) |d| {
+        const h = rev.mulVec(.{ .data = .{ 0, 0, -d, 1 } });
+        const z = h.data[2] / h.data[3];
+        try testing.expectApproxEqRel(@as(f32, n) / d, z, 1e-5);
+        try testing.expect(z > 0);
+    }
+}
+
+test "orthographic maps the view box to the chosen depth range, both handednesses" {
+    for (all_depth_ranges) |depth| {
+        const zn, const zf = depth.ndc(f64);
+        const rh = zm.Mat4.orthographicRH(-4, 2, -1, 3, 0.5, 10, depth);
+        const lh = zm.Mat4.orthographicLH(-4, 2, -1, 3, 0.5, 10, depth);
+        try expectVecApprox(zm.Vec3{ .data = .{ -1, -1, zn } }, transformPoint(rh, .{ .data = .{ -4, -1, -0.5 } }), tol64);
+        try expectVecApprox(zm.Vec3{ .data = .{ 1, 1, zf } }, transformPoint(rh, .{ .data = .{ 2, 3, -10 } }), tol64);
+        try expectVecApprox(zm.Vec3{ .data = .{ -1, -1, zn } }, transformPoint(lh, .{ .data = .{ -4, -1, 0.5 } }), tol64);
+        try expectVecApprox(zm.Vec3{ .data = .{ 1, 1, zf } }, transformPoint(lh, .{ .data = .{ 2, 3, 10 } }), tol64);
+    }
+}
+
+test "orthographic matches GLM and DirectXMath reference matrices" {
+    const l: f64 = -3.0;
+    const r: f64 = 5.0;
+    const b: f64 = -2.0;
+    const t: f64 = 4.0;
+    const n: f64 = 1.0;
+    const f: f64 = 20.0;
+    // GLM orthoRH_NO (OpenGL default)
+    try expectMatApprox(zm.Mat4{ .data = .{
+        .{ 2 / (r - l), 0, 0, -(r + l) / (r - l) },
+        .{ 0, 2 / (t - b), 0, -(t + b) / (t - b) },
+        .{ 0, 0, -2 / (f - n), -(f + n) / (f - n) },
+        .{ 0, 0, 0, 1 },
+    } }, zm.Mat4.orthographicRH(l, r, b, t, n, f, .minus_one_to_one), 1e-12);
+    // DirectXMath XMMatrixOrthographicOffCenterLH (transposed) == GLM orthoLH_ZO
+    try expectMatApprox(zm.Mat4{ .data = .{
+        .{ 2 / (r - l), 0, 0, -(r + l) / (r - l) },
+        .{ 0, 2 / (t - b), 0, -(t + b) / (t - b) },
+        .{ 0, 0, 1 / (f - n), -n / (f - n) },
+        .{ 0, 0, 0, 1 },
+    } }, zm.Mat4.orthographicLH(l, r, b, t, n, f, .zero_to_one), 1e-12);
+    // DirectXMath XMMatrixOrthographicOffCenterRH (transposed) == GLM orthoRH_ZO
+    try expectMatApprox(zm.Mat4{ .data = .{
+        .{ 2 / (r - l), 0, 0, -(r + l) / (r - l) },
+        .{ 0, 2 / (t - b), 0, -(t + b) / (t - b) },
+        .{ 0, 0, 1 / (n - f), n / (n - f) },
+        .{ 0, 0, 0, 1 },
+    } }, zm.Mat4.orthographicRH(l, r, b, t, n, f, .zero_to_one), 1e-12);
+}
+
+// ---------------------------------------------------------------------------
+// Euler angles
+// ---------------------------------------------------------------------------
+
+test "EulerOrder.axes and isProperEuler" {
+    try testing.expectEqual([3]u2{ 2, 1, 0 }, zm.EulerOrder.zyx.axes());
+    try testing.expectEqual([3]u2{ 2, 0, 2 }, zm.EulerOrder.zxz.axes());
+    var proper: usize = 0;
+    for (std.enums.values(zm.EulerOrder)) |o| {
+        const a = o.axes();
+        // consecutive rotations are always about different axes
+        try testing.expect(a[0] != a[1] and a[1] != a[2]);
+        if (o.isProperEuler()) proper += 1;
+    }
+    try testing.expectEqual(@as(usize, 6), proper);
+    try testing.expectEqual(@as(usize, 12), std.enums.values(zm.EulerOrder).len);
+}
+
+test "Euler angles are given in sequence order" {
+    // yaw-pitch-roll: zyx intrinsic, angles = (yaw, pitch, roll)
+    const yaw = zm.Quaterniond.fromEuler(.{ .data = .{ 0.7, 0, 0 } }, .zyx, .intrinsic);
+    try expectQuatApprox(zm.Quaterniond.fromAxisAngle(z_axis, 0.7), yaw, tol64);
+    const roll = zm.Quaterniond.fromEuler(.{ .data = .{ 0, 0, 0.7 } }, .zyx, .intrinsic);
+    try expectQuatApprox(zm.Quaterniond.fromAxisAngle(x_axis, 0.7), roll, tol64);
+    // proper Euler: both z rotations are used
+    const zxz = zm.Quaterniond.fromEuler(.{ .data = .{ 0.2, 0, 0.3 } }, .zxz, .intrinsic);
+    try expectQuatApprox(zm.Quaterniond.fromAxisAngle(z_axis, 0.5), zxz, tol64);
+}
+
+test "extrinsic abc (p, q, r) equals intrinsic cba (r, q, p) for every order" {
+    const angles = zm.Vec3{ .data = .{ 0.5, -0.6, 0.7 } };
+    const reversed = zm.Vec3{ .data = .{ 0.7, -0.6, 0.5 } };
+    for (std.enums.values(zm.EulerOrder)) |o| {
+        const a = o.axes();
+        const names = "xyz";
+        const rev_name = [3]u8{ names[a[2]], names[a[1]], names[a[0]] };
+        const rev = std.meta.stringToEnum(zm.EulerOrder, &rev_name).?;
+        try expectQuatApprox(
+            zm.Quaterniond.fromEuler(reversed, rev, .intrinsic),
+            zm.Quaterniond.fromEuler(angles, o, .extrinsic),
+            tol64,
+        );
+    }
+}
+
+/// Expected Euler rotation built from elemental rotation matrices, independent
+/// of the quaternion code path.
+fn eulerMatrix(comptime T: type, angles: zm.Vec(3, T), order: zm.EulerOrder, frame: zm.EulerFrame) zm.Mat(3, 3, T) {
+    const M = zm.Mat(3, 3, T);
+    const basis = [3]zm.Vec(3, T){ .{ .data = .{ 1, 0, 0 } }, .{ .data = .{ 0, 1, 0 } }, .{ .data = .{ 0, 0, 1 } } };
+    const axes = order.axes();
+    const r0 = M.rotation(basis[axes[0]], angles.data[0]);
+    const r1 = M.rotation(basis[axes[1]], angles.data[1]);
+    const r2 = M.rotation(basis[axes[2]], angles.data[2]);
+    return switch (frame) {
+        .intrinsic => r0.mul(r1).mul(r2),
+        .extrinsic => r2.mul(r1).mul(r0),
+    };
+}
+
+test "fromEuler matches elemental matrix composition for all 12 sequences, intrinsic and extrinsic" {
+    const angles = zm.Vec3{ .data = .{ 0.3, -1.1, 2.4 } };
+    const angles32 = zm.Vec3f{ .data = .{ 0.3, -1.1, 2.4 } };
+    for (std.enums.values(zm.EulerOrder)) |order| {
+        for (std.enums.values(zm.EulerFrame)) |frame| {
+            const expected = eulerMatrix(f64, angles, order, frame);
+            try expectMatApprox(expected, zm.Mat3.fromQuaternion(zm.Quaterniond.fromEuler(angles, order, frame)), 1e-12);
+            try expectMatApprox(expected, zm.Mat3.fromEuler(angles, order, frame), 1e-12);
+            try expectMatApprox(expected, upper3x3(zm.Mat4.fromEuler(angles, order, frame)), 1e-12);
+            try expectMatApprox(eulerMatrix(f32, angles32, order, frame), zm.Mat3f.fromEuler(angles32, order, frame), tol32);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// quaternion layout
+// ---------------------------------------------------------------------------
+
+test "Quaternion memory layout is x, y, z, w" {
+    try testing.expectEqual(0, @offsetOf(zm.Quaternionf, "x"));
+    try testing.expectEqual(4, @offsetOf(zm.Quaternionf, "y"));
+    try testing.expectEqual(8, @offsetOf(zm.Quaternionf, "z"));
+    try testing.expectEqual(12, @offsetOf(zm.Quaternionf, "w"));
+    // init still takes w first
+    const q = zm.Quaternionf.init(4, 1, 2, 3);
+    const raw: *const [4]f32 = @ptrCast(&q);
+    try testing.expectEqual([4]f32{ 1, 2, 3, 4 }, raw.*);
+    // a packed array can be reinterpreted as glTF-style xyzw floats
+    const qs = [_]zm.Quaternionf{ .identity(), q };
+    const flat: *const [8]f32 = @ptrCast(&qs);
+    try testing.expectEqual([8]f32{ 0, 0, 0, 1, 1, 2, 3, 4 }, flat.*);
+}
+
+// ---------------------------------------------------------------------------
+// API consistency across Vec, Mat and Quaternion
+// ---------------------------------------------------------------------------
+
+test "Vec.neg and Mat.neg" {
+    try expectVecApprox(zm.Vec3{ .data = .{ -1, 2, -3 } }, (zm.Vec3{ .data = .{ 1, -2, 3 } }).neg(), 0);
+    const m = zm.Mat2f{ .data = .{ .{ 1, -2 }, .{ 0, 4 } } };
+    try expectMatApprox(zm.Mat2f{ .data = .{ .{ -1, 2 }, .{ 0, -4 } } }, m.neg(), 0);
+}
+
+test "Mat.mulAssign equals mul" {
+    const a = zm.Mat3{ .data = .{ .{ 1, 2, 0 }, .{ 0, 1, 3 }, .{ 4, 0, 1 } } };
+    const b = zm.Mat3{ .data = .{ .{ 2, 0, 1 }, .{ 1, 1, 0 }, .{ 0, 3, 1 } } };
+    var c = a;
+    c.mulAssign(b);
+    try expectMatApprox(a.mul(b), c, 0);
+}
+
+test "Vec, Mat and Quaternion share the same core API" {
+    const shared = .{ "add", "addAssign", "sub", "subAssign", "scale", "scaleAssign", "mul", "mulAssign", "neg" };
+    inline for (.{ zm.Vec3, zm.Mat4, zm.Quaterniond }) |Type| {
+        inline for (shared) |name| {
+            if (!@hasDecl(Type, name)) {
+                std.debug.print("{s} is missing {s}\n", .{ @typeName(Type), name });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+    // vector-like types: Vec and Quaternion
+    const vector_like = .{ "dot", "len", "lenSq", "normalize", "isNormalized", "lerp", "lerpAssign" };
+    inline for (.{ zm.Vec4f, zm.Quaternionf }) |Type| {
+        inline for (vector_like) |name| {
+            if (!@hasDecl(Type, name)) {
+                std.debug.print("{s} is missing {s}\n", .{ @typeName(Type), name });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+    // `init` always takes one value per component; `splat` fills every component
+    try testing.expect(!@hasDecl(zm.Vec3, "init"));
+    // normalize is never in-place: it returns a value of the same type
+    try testing.expect(@typeInfo(@TypeOf(zm.Vec3.normalize)).@"fn".return_type.? == zm.Vec3);
+    try testing.expect(@typeInfo(@TypeOf(zm.Quaterniond.normalize)).@"fn".return_type.? == zm.Quaterniond);
+}
+
+test "ease accepts f64 interpolation factors" {
+    const t: f64 = 0.25;
+    try testing.expectApproxEqAbs(@as(f64, 25), zm.ease(@as(f64, 0), @as(f64, 100), t, .linear), tol64);
+    try testing.expectApproxEqAbs(@as(f32, 50), zm.ease(@as(f32, 0), @as(f32, 100), 0.5, .ease_in_out), tol32);
 }
 
 // ---------------------------------------------------------------------------
@@ -795,9 +1047,9 @@ test "dot product with orthogonal vectors is zero" {
     try expectApproxEqAbs(0.0, a.dot(b), float_tolerance);
 }
 
-test "norm produces unit vector" {
+test "normalize produces unit vector" {
     const v = zm.Vec3{ .data = .{ 3.0, 4.0, 0.0 } };
-    const n = v.norm();
+    const n = v.normalize();
 
     // length of normalized vector should be 1
     try testing.expectApproxEqAbs(1.0, n.len(), float_tolerance);
@@ -846,7 +1098,7 @@ test "reflect across axis" {
     // reflect (1, -1) across y-axis normal (1,0)
     const v1 = zm.Vec2{ .data = .{ 1.0, -1.0 } };
     const v2 = zm.Vec2{ .data = .{ 1.0, 0.0 } };
-    const normal = v2.norm();
+    const normal = v2.normalize();
 
     const reflected = v1.reflect(normal);
     try expectApproxEqAbs(-1.0, reflected.data[0], float_tolerance);
@@ -868,99 +1120,29 @@ test "angle between orthogonal and parallel vectors" {
     try expectApproxEqAbs(0.0, angle_xx, float_tolerance);
 }
 
-test "crossRH and crossLH basic correctness" {
-    const v1 = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } }; // x-axis
-    const v2 = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } }; // y-axis
-
-    const rh = v1.crossRH(v2);
-    const lh = v1.crossLH(v2);
-
-    // RH rule: x × y = z
-    try testing.expectApproxEqAbs(0.0, rh.data[0], float_tolerance);
-    try testing.expectApproxEqAbs(0.0, rh.data[1], float_tolerance);
-    try testing.expectApproxEqAbs(1.0, rh.data[2], float_tolerance);
-
-    // LH should be the negative
-    try testing.expectApproxEqAbs(-rh.data[0], lh.data[0], float_tolerance);
-    try testing.expectApproxEqAbs(-rh.data[1], lh.data[1], float_tolerance);
-    try testing.expectApproxEqAbs(-rh.data[2], lh.data[2], float_tolerance);
-
-    // orthogonality check
-    const dot1 = rh.dot(v1);
-    const dot2 = rh.dot(v2);
-    try testing.expectApproxEqAbs(0.0, dot1, float_tolerance);
-    try testing.expectApproxEqAbs(0.0, dot2, float_tolerance);
-}
-
-test "crossRH and crossLH other ordering" {
-    const v1 = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } }; // y-axis
-    const v2 = zm.Vec3{ .data = .{ 0.0, 0.0, 1.0 } }; // z-axis
-
-    const rh = v1.crossRH(v2);
-    const lh = v1.crossLH(v2);
-
-    // RH: y × z = x
-    try testing.expectApproxEqAbs(1.0, rh.data[0], float_tolerance);
-    try testing.expectApproxEqAbs(0.0, rh.data[1], float_tolerance);
-    try testing.expectApproxEqAbs(0.0, rh.data[2], float_tolerance);
-
-    // LH is opposite
-    try testing.expectApproxEqAbs(-1.0, lh.data[0], float_tolerance);
-    try testing.expectApproxEqAbs(0.0, lh.data[1], float_tolerance);
-    try testing.expectApproxEqAbs(0.0, lh.data[2], float_tolerance);
-}
-
 test "cross product with parallel vectors is zero" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
     const a = zm.Vec3{ .data = .{ 1.0, 2.0, 3.0 } };
     const b = a.scale(5.0); // parallel to a
 
-    const rh = a.crossRH(b);
+    const rh = a.cross(b);
     try expectApproxEqAbs(0.0, rh.data[0], float_tolerance);
     try expectApproxEqAbs(0.0, rh.data[1], float_tolerance);
     try expectApproxEqAbs(0.0, rh.data[2], float_tolerance);
 }
 
-test "fromAxisAngleRH 90deg about X" {
+test "fromAxisAngle 90deg about X" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
     const axis = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
-    const q = zm.Quaternion(f64).fromAxisAngleRH(axis, pi / 2.0);
+    const q = zm.Quaternion(f64).fromAxisAngle(axis, pi / 2.0);
 
     // Should represent cos(θ/2) + x·sin(θ/2)
     try expectApproxEqAbs(std.math.cos(pi / 4.0), q.w, float_tolerance);
     try expectApproxEqAbs(std.math.sin(pi / 4.0), q.x, float_tolerance);
     try expectApproxEqAbs(0.0, q.y, float_tolerance);
     try expectApproxEqAbs(0.0, q.z, float_tolerance);
-}
-
-test "fromAxisAngleLH is negation of RH" {
-    const expectApproxEqAbs = std.testing.expectApproxEqAbs;
-
-    const axis = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } };
-    const q_rh = zm.Quaternion(f64).fromAxisAngleRH(axis, pi / 3.0);
-    const q_lh = zm.Quaternion(f64).fromAxisAngleLH(axis, pi / 3.0);
-
-    try expectApproxEqAbs(q_rh.w, q_lh.w, float_tolerance);
-    try expectApproxEqAbs(q_rh.x, -q_lh.x, float_tolerance);
-    try expectApproxEqAbs(q_rh.y, -q_lh.y, float_tolerance);
-    try expectApproxEqAbs(q_rh.z, -q_lh.z, float_tolerance);
-}
-
-test "fromEulerAnglesRH xyz order matches axis-angle composition" {
-    const expectApproxEqAbs = std.testing.expectApproxEqAbs;
-
-    const euler = zm.Vec3{ .data = .{ pi / 2.0, 0.0, 0.0 } };
-    const q_euler = zm.Quaternion(f64).fromEulerAnglesRH(euler, .xyz, .intrinsic);
-
-    const axis = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
-    const q_axis = zm.Quaternion(f64).fromAxisAngleRH(axis, pi / 2.0);
-
-    try expectApproxEqAbs(q_axis.w, q_euler.w, float_tolerance);
-    try expectApproxEqAbs(q_axis.x, q_euler.x, float_tolerance);
-    try expectApproxEqAbs(q_axis.y, q_euler.y, float_tolerance);
-    try expectApproxEqAbs(q_axis.z, q_euler.z, float_tolerance);
 }
 
 test "fromMat3 identity matrix gives identity quaternion" {
@@ -987,7 +1169,7 @@ test "fromMat4 rotation about Z matches axis-angle" {
     const q_mat = zm.Quaternion(f64).fromMat4(r);
 
     const axis = zm.Vec3{ .data = .{ 0.0, 0.0, 1.0 } };
-    const q_axis = zm.Quaternion(f64).fromAxisAngleRH(axis, pi / 2.0);
+    const q_axis = zm.Quaternion(f64).fromAxisAngle(axis, pi / 2.0);
 
     try expectApproxEqAbs(q_axis.w, q_mat.w, float_tolerance);
     try expectApproxEqAbs(q_axis.x, q_mat.x, float_tolerance);
@@ -995,11 +1177,11 @@ test "fromMat4 rotation about Z matches axis-angle" {
     try expectApproxEqAbs(q_axis.z, q_mat.z, float_tolerance);
 }
 
-test "rotationRH angle 0 returns identity" {
+test "rotation angle 0 returns identity" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
     const axis = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
-    const rot = zm.Mat(4, 4, f64).rotationRH(axis, 0.0);
+    const rot = zm.Mat(4, 4, f64).rotation(axis, 0.0);
     const ident = zm.Mat(4, 4, f64).identity();
 
     for (0..4) |i| {
@@ -1009,11 +1191,11 @@ test "rotationRH angle 0 returns identity" {
     }
 }
 
-test "rotationRH 90deg about Z matches expected matrix" {
+test "rotation 90deg about Z matches expected matrix" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
     const axis = zm.Vec3{ .data = .{ 0.0, 0.0, 1.0 } };
-    const rot = zm.Mat(4, 4, f64).rotationRH(axis, pi / 2.0);
+    const rot = zm.Mat(4, 4, f64).rotation(axis, pi / 2.0);
 
     try expectApproxEqAbs(rot.data[0][0], 0.0, float_tolerance);
     try expectApproxEqAbs(rot.data[0][1], -1.0, float_tolerance);
@@ -1078,7 +1260,7 @@ test "Matrix3 multiplication" {
         .{ 3.0, 2.0, 1.0 },
     } };
 
-    const result = mat_a.multiply(mat_b);
+    const result = mat_a.mul(mat_b);
     const expected = zm.Mat(3, 3, f32){ .data = .{
         .{ 30.0, 24.0, 18.0 },
         .{ 84.0, 69.0, 54.0 },
@@ -1108,7 +1290,7 @@ test "Matrix4 multiplication" {
         .{ 4.0, 3.0, 2.0, 1.0 },
     } };
 
-    const result = mat_a.multiply(mat_b);
+    const result = mat_a.mul(mat_b);
     const expected = zm.Mat(4, 4, f32){ .data = .{
         .{ 80.0, 70.0, 60.0, 50.0 },
         .{ 240.0, 214.0, 188.0, 162.0 },

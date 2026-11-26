@@ -33,7 +33,7 @@ fn printQuat(name: []const u8, q: anytype) void {
 
 /// Applies a 4x4 transform to a 3D point (w = 1) with perspective divide.
 fn transformPoint(m: zm.Mat4, p: zm.Vec3) zm.Vec3 {
-    const h = m.multiplyVec(.{ .data = .{ p.data[0], p.data[1], p.data[2], 1 } });
+    const h = m.mulVec(.{ .data = .{ p.data[0], p.data[1], p.data[2], 1 } });
     return .{ .data = .{ h.data[0] / h.data[3], h.data[1] / h.data[3], h.data[2] / h.data[3] } };
 }
 
@@ -57,12 +57,12 @@ pub fn main() !void {
     const v1 = zm.Vec3f{ .data = .{ 1.0, 1.0, 0.0 } };
     printVec("v1", v1);
     print("  v1.len() = {d:.4}\n", .{v1.len()});
-    printVec("v1.norm()", v1.norm());
+    printVec("v1.normalize()", v1.normalize());
 
     const right = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
     const up = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } };
-    printVec("right x up (RH)", right.crossRH(up));
-    printVec("right x up (LH)", right.crossLH(up));
+    // same formula in RH and LH systems: x cross y = z in both
+    printVec("right x up", right.cross(up));
     print("  angle(right, up) = {d:.4} rad\n", .{right.angle(up)});
 
     const incoming = zm.Vec2{ .data = .{ 1, -1 } };
@@ -87,51 +87,69 @@ pub fn main() !void {
     // solve A x = b
     const b = zm.Vec3{ .data = .{ 11, -16, 17 } };
     const a_inv = try a.inverse();
-    const x = a_inv.multiplyVec(b);
+    const x = a_inv.mulVec(b);
     printVec("solution of A x = (11, -16, 17)", x);
-    printVec("check A x", a.multiplyVec(x));
+    printVec("check A x", a.mulVec(x));
 
     const singular = zm.Mat2{ .data = .{ .{ 1, 2 }, .{ 2, 4 } } };
     if (singular.inverse()) |_| {} else |err| print("  inverse of a singular matrix -> error.{s}\n", .{@errorName(err)});
 
     // non-square matrices
     const m23 = zm.Mat(2, 3, f64){ .data = .{ .{ 1, 2, 3 }, .{ 4, 5, 6 } } };
-    printMat("M (2x3) * M^T", m23.multiply(m23.transpose()));
+    printMat("M (2x3) * M^T", m23.mul(m23.transpose()));
 
     // 3D transforms: model = T * R * S
     const translation = zm.Mat4.translation(10, 0, 0);
-    const rotation = zm.Mat4.rotationRH(.{ .data = .{ 0, 1, 0 } }, pi / 2.0);
+    const rotation = zm.Mat4.rotation(up, pi / 2.0);
     const scaling = zm.Mat4.scaling(2, 2, 2);
-    const model = translation.multiply(rotation).multiply(scaling);
+    const model = translation.mul(rotation).mul(scaling);
     printMat("model = T(10,0,0) * Ry(90deg) * S(2)", model);
     printVec("model * (1, 0, 0)", transformPoint(model, .{ .data = .{ 1, 0, 0 } }));
-    printVec("inverse(model) * model * (1,2,3)", transformPoint(model.fastInverse().multiply(model), .{ .data = .{ 1, 2, 3 } }));
+    printVec("inverse(model) * model * (1,2,3)", transformPoint(model.fastInverse().mul(model), .{ .data = .{ 1, 2, 3 } }));
 
     // camera
     const eye = zm.Vec3{ .data = .{ 0, 2, 5 } };
     const target = zm.Vec3.zero();
     const view = zm.Mat4.lookAtRH(eye, target, up);
-    const proj = zm.Mat4.perspectiveRH(pi / 3.0, 16.0 / 9.0, 0.1, 100);
-    const view_proj = proj.multiply(view);
-    printVec("origin in NDC (perspective)", transformPoint(view_proj, target));
-    const ortho = zm.Mat4.orthographicRH(-10, 10, -10, 10, 0.1, 100);
-    printVec("(5,5,-50) in NDC (orthographic)", transformPoint(ortho, .{ .data = .{ 5, 5, -50 } }));
+    const proj = zm.Mat4.perspectiveRH(pi / 3.0, 16.0 / 9.0, 0.1, 100, .zero_to_one);
+    const view_proj = proj.mul(view);
+    printVec("origin in NDC (perspective, Vulkan/D3D depth)", transformPoint(view_proj, target));
+    const ortho = zm.Mat4.orthographicRH(-10, 10, -10, 10, 0.1, 100, .minus_one_to_one);
+    printVec("(5,5,-50) in NDC (orthographic, OpenGL depth)", transformPoint(ortho, .{ .data = .{ 5, 5, -50 } }));
+
+    // depth precision: NDC z of points at increasing distance, near = 0.1, far = 1000
+    print("  NDC depth by distance (near 0.1, far 1000; reversed-Z uses an infinite far plane):\n", .{});
+    print("    {s:>8} {s:>12} {s:>12} {s:>12}\n", .{ "dist", "-1..1", "0..1", "1..0 inf" });
+    const p_gl = zm.Mat4.perspectiveRH(pi / 3.0, 1, 0.1, 1000, .minus_one_to_one);
+    const p_vk = zm.Mat4.perspectiveRH(pi / 3.0, 1, 0.1, 1000, .zero_to_one);
+    const p_rev = zm.Mat4.perspectiveRH(pi / 3.0, 1, 0.1, std.math.inf(f64), .one_to_zero);
+    for ([_]f64{ 0.1, 0.2, 1, 10, 100, 1000 }) |dist| {
+        const pt = zm.Vec3{ .data = .{ 0, 0, -dist } };
+        print("    {d:>8.1} {d:>12.6} {d:>12.6} {d:>12.6}\n", .{
+            dist,
+            transformPoint(p_gl, pt).data[2],
+            transformPoint(p_vk, pt).data[2],
+            transformPoint(p_rev, pt).data[2],
+        });
+    }
 
     // -----------------------------------------------------------------------
     print("\n[quaternions]\n", .{});
-    const q_yaw = zm.Quaterniond.fromAxisAngleRH(up, pi / 2.0);
+    const q_yaw = zm.Quaterniond.fromAxisAngle(up, pi / 2.0);
     printQuat("90deg about +Y", q_yaw);
-    printMat("as rotation matrix", zm.Mat3{ .data = blk: {
-        const m4 = zm.Mat4.fromQuaternion(q_yaw);
-        var d: [3][3]f64 = undefined;
-        for (0..3) |i| d[i] = m4.data[i][0..3].*;
-        break :blk d;
-    } });
-    printVec("rotate (1,0,0)", transformPoint(zm.Mat4.fromQuaternion(q_yaw), right));
+    const q_yaw_mat = zm.Mat3.fromQuaternion(q_yaw);
+    printMat("as rotation matrix", q_yaw_mat);
+    printVec("rotate (1,0,0)", q_yaw_mat.mulVec(right));
 
-    const q_euler = zm.Quaterniond.fromEulerAnglesRH(.{ .data = .{ 0.1, 0.2, 0.3 } }, .xyz, .intrinsic);
-    printQuat("euler (0.1, 0.2, 0.3) xyz intrinsic", q_euler);
-    printQuat("q * q^-1", q_euler.multiply(q_euler.inverse()));
+    // aerospace yaw, pitch, roll: intrinsic z-y-x, angles in sequence order
+    const ypr = zm.Vec3{ .data = .{ 0.3, 0.2, 0.1 } };
+    const q_euler = zm.Quaterniond.fromEuler(ypr, .zyx, .intrinsic);
+    printQuat("yaw 0.3, pitch 0.2, roll 0.1 (zyx intrinsic)", q_euler);
+    // the same rotation as extrinsic x-y-z with the angles reversed
+    printQuat("roll, pitch, yaw (xyz extrinsic)", zm.Quaterniond.fromEuler(.{ .data = .{ 0.1, 0.2, 0.3 } }, .xyz, .extrinsic));
+    // proper Euler angles, as used in rigid-body mechanics (precession, nutation, spin)
+    printQuat("zxz (0.5, 0.4, 0.3)", zm.Quaterniond.fromEuler(.{ .data = .{ 0.5, 0.4, 0.3 } }, .zxz, .intrinsic));
+    printQuat("q * q^-1", q_euler.mul(q_euler.inverse()));
 
     const q_from_mat = zm.Quaterniond.fromMat4(rotation);
     printQuat("from Ry(90deg) matrix", q_from_mat);
@@ -145,7 +163,7 @@ pub fn main() !void {
 
     // -----------------------------------------------------------------------
     print("\n[ray]\n", .{});
-    const r = zm.Rayd.init(.{ .data = .{ 0, 1, 0 } }, (zm.Vec3{ .data = .{ 1, 0, 1 } }).norm());
+    const r = zm.Rayd.init(.{ .data = .{ 0, 1, 0 } }, (zm.Vec3{ .data = .{ 1, 0, 1 } }).normalize());
     printVec("ray origin", r.origin);
     printVec("ray direction", r.direction);
     for ([_]f64{ 0, 1, 2.5 }) |t| {
@@ -155,16 +173,16 @@ pub fn main() !void {
 
     // -----------------------------------------------------------------------
     print("\n[aabb]\n", .{});
-    const box = zm.AABBd.init(zm.Vec3.zero(), zm.Vec3.init(2));
-    const other = zm.AABBd.init(zm.Vec3.init(1), zm.Vec3.init(3));
-    const far_box = zm.AABBd.init(zm.Vec3.init(5), zm.Vec3.init(6));
+    const box = zm.AABBd.init(zm.Vec3.zero(), zm.Vec3.splat(2));
+    const other = zm.AABBd.init(zm.Vec3.splat(1), zm.Vec3.splat(3));
+    const far_box = zm.AABBd.init(zm.Vec3.splat(5), zm.Vec3.splat(6));
     printVec("box.center()", box.center());
     printVec("box.size()", box.size());
     print("  box intersects other: {}\n", .{box.intersects(other)});
     print("  box intersects far_box: {}\n", .{box.intersects(far_box)});
-    print("  box contains (1,1,1): {}\n", .{box.containsPoint(zm.Vec3.init(1))});
+    print("  box contains (1,1,1): {}\n", .{box.containsPoint(zm.Vec3.splat(1))});
     print("  box contains (3,1,1): {}\n", .{box.containsPoint(.{ .data = .{ 3, 1, 1 } })});
-    print("  box contains [0.5, 1.5]^3: {}\n", .{box.containsAABB(.init(zm.Vec3.init(0.5), zm.Vec3.init(1.5)))});
+    print("  box contains [0.5, 1.5]^3: {}\n", .{box.containsAABB(.init(zm.Vec3.splat(0.5), zm.Vec3.splat(1.5)))});
 
     // the ray from above, sampled until it leaves the box
     var t: f64 = 0;

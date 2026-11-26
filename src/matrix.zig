@@ -1,8 +1,48 @@
-const math = @import("std").math;
+const std = @import("std");
+const math = std.math;
+
 const vec = @import("vec.zig");
 const Quaternion = @import("quaternion.zig").Quaternion;
+const euler = @import("euler.zig");
+const EulerOrder = euler.EulerOrder;
+const EulerFrame = euler.EulerFrame;
 
-/// Row-major matrix type
+/// Range that a projection maps depth into, after the perspective divide (NDC z).
+/// Pick the one that matches your graphics API.
+pub const DepthRange = enum {
+    /// near -> -1, far -> 1. OpenGL default.
+    minus_one_to_one,
+    /// near -> 0, far -> 1. Vulkan, Direct3D, Metal, WebGPU.
+    zero_to_one,
+    /// near -> 1, far -> 0 ("reversed-Z"). Much better depth precision with a
+    /// floating point depth buffer, and allows an infinite far plane. Use on
+    /// Vulkan, Direct3D, Metal, WebGPU, or OpenGL with `glClipControl(.., GL_ZERO_TO_ONE)`.
+    /// Remember to clear depth to 0 and use a greater-than depth test.
+    one_to_zero,
+
+    /// NDC z values of the near and far planes.
+    pub fn ndc(self: DepthRange, comptime T: type) struct { T, T } {
+        return switch (self) {
+            .minus_one_to_one => .{ -1, 1 },
+            .zero_to_one => .{ 0, 1 },
+            .one_to_zero => .{ 1, 0 },
+        };
+    }
+};
+
+/// Matrix of `r` rows and `c` columns.
+///
+/// Conventions:
+/// - Storage is row-major: `data[row][col]`.
+/// - Vectors are columns, multiplied on the right: `m.mulVec(v)` is `M * v`.
+/// - Transforms therefore compose right to left: `T.mul(R).mul(S)`
+///   scales first, then rotates, then translates.
+/// - Translation lives in the last column (`data[0..3][3]`).
+///
+/// This is the mathematical convention used by GLM, Eigen and most textbooks,
+/// but the storage is the transpose of what GLSL/HLSL expect by default
+/// (column-major). Upload `m.transpose()`, or pass `transpose = GL_TRUE` to
+/// `glUniformMatrix*`, or declare the matrix `row_major` in GLSL/HLSL.
 pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
     if (r < 1 or c < 1) {
         @compileError("Mat of 0 or negative dimension is not allowed");
@@ -123,20 +163,25 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return result;
         }
 
-        pub fn multiply(self: Self, other: anytype) Mat(r, @TypeOf(other).cols(), T) {
+        pub fn neg(self: Self) Self {
+            return self.scale(-1);
+        }
+
+        /// Matrix product `self * other`. `other` can be any `Mat(c, k, T)`.
+        pub fn mul(self: Self, other: anytype) Mat(r, @TypeOf(other).cols(), T) {
             comptime {
                 if (c != @TypeOf(other).rows()) {
                     @compileError("Cannot multiply matrices: self.cols != other.rows");
                 }
             }
 
-            const k = c;
-            var result: Mat(r, @TypeOf(other).cols(), T) = Mat(r, @TypeOf(other).cols(), T).zero();
+            const k = @TypeOf(other).cols();
+            var result: Mat(r, k, T) = undefined;
 
             inline for (0..r) |i| {
-                inline for (0..@TypeOf(other).cols()) |j| {
+                inline for (0..k) |j| {
                     var sum: T = 0.0;
-                    inline for (0..k) |l| {
+                    inline for (0..c) |l| {
                         sum += self.data[i][l] * other.data[l][j];
                     }
                     result.data[i][j] = sum;
@@ -145,7 +190,18 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return result;
         }
 
-        pub fn multiplyVec(self: Self, v: vec.Vec(c, T)) vec.Vec(r, T) {
+        /// `self = self * other`. Only for square matrices, so the type is preserved.
+        pub fn mulAssign(self: *Self, other: Self) void {
+            comptime {
+                if (r != c) {
+                    @compileError("mulAssign is only defined for square matrices");
+                }
+            }
+            self.* = self.mul(other);
+        }
+
+        /// Matrix-vector product `self * v` (column vector).
+        pub fn mulVec(self: Self, v: vec.Vec(c, T)) vec.Vec(r, T) {
             var result: vec.Vec(r, T) = undefined;
 
             inline for (0..r) |i| {
@@ -251,11 +307,7 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
 
         /// Closed-form 4x4 inverse (no singularity check).
         pub fn fastInverse(self: Self) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("fastInverse is only defined for 4x4 matrices");
-                }
-            }
+            comptime assertMat4("fastInverse");
             const m = self.data;
 
             const t0 = m[2][2] * m[3][3];
@@ -318,27 +370,22 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return result;
         }
 
+        /// Rotation matrix from a quaternion. Defined for 3x3 and 4x4 matrices.
+        /// `q` should be normalized.
         pub fn fromQuaternion(q: Quaternion(T)) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("fromQuaternion is only defined for 4x4 matrices");
-                }
-            }
+            comptime assertRotationSize("fromQuaternion");
 
             // From https://www.euclideanspace.com/maths/geometry/rotations/conversions/quaternionToMatrix/index.htm
             var result = Self.identity();
 
-            // Row 0
             result.data[0][0] = 1 - 2 * q.y * q.y - 2 * q.z * q.z;
             result.data[0][1] = 2 * q.x * q.y - 2 * q.z * q.w;
             result.data[0][2] = 2 * q.x * q.z + 2 * q.y * q.w;
 
-            // Row 1
             result.data[1][0] = 2 * q.x * q.y + 2 * q.z * q.w;
             result.data[1][1] = 1 - 2 * q.x * q.x - 2 * q.z * q.z;
             result.data[1][2] = 2 * q.y * q.z - 2 * q.x * q.w;
 
-            // Row 2
             result.data[2][0] = 2 * q.x * q.z - 2 * q.y * q.w;
             result.data[2][1] = 2 * q.y * q.z + 2 * q.x * q.w;
             result.data[2][2] = 1 - 2 * q.x * q.x - 2 * q.y * q.y;
@@ -346,17 +393,70 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return result;
         }
 
-        /// Right-handed lookAt matrix
-        pub fn lookAtRH(eye: vec.Vec(3, T), target: vec.Vec(3, T), up: vec.Vec(3, T)) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("lookAtRH is only defined for 4x4 matrices");
-                }
-            }
+        /// Rotation matrix from Euler angles. Defined for 3x3 and 4x4 matrices.
+        /// `angles` are in sequence order; see `zm.euler` for the conventions.
+        pub fn fromEuler(angles: vec.Vec(3, T), order: EulerOrder, frame: EulerFrame) Self {
+            comptime assertRotationSize("fromEuler");
+            return Self.fromQuaternion(Quaternion(T).fromEuler(angles, order, frame));
+        }
 
-            const f = target.sub(eye).norm();
-            const s = f.crossRH(up).norm();
-            const u = s.crossRH(f).norm();
+        /// Rotation of `angle` radians about `axis`. Defined for 3x3 and 4x4 matrices.
+        ///
+        /// `axis` must be normalized (checked in Debug and ReleaseSafe builds).
+        ///
+        /// There is a single rotation function for both handedness conventions:
+        /// the same matrix rotates counter-clockwise (right-hand rule) in a
+        /// right-handed coordinate system and clockwise (left-hand rule) in a
+        /// left-handed one, as in GLM and DirectXMath.
+        pub fn rotation(axis: vec.Vec(3, T), angle: T) Self {
+            comptime assertRotationSize("rotation");
+            if (std.debug.runtime_safety and !axis.isNormalized()) @panic("rotation axis must be normalized");
+
+            var result = Self.identity();
+
+            const cos_a = @cos(angle);
+            const sin_a = @sin(angle);
+            const omc = 1.0 - cos_a;
+
+            const x = axis.data[0];
+            const y = axis.data[1];
+            const z = axis.data[2];
+
+            result.data[0][0] = x * x * omc + cos_a;
+            result.data[0][1] = x * y * omc - z * sin_a;
+            result.data[0][2] = x * z * omc + y * sin_a;
+
+            result.data[1][0] = y * x * omc + z * sin_a;
+            result.data[1][1] = y * y * omc + cos_a;
+            result.data[1][2] = y * z * omc - x * sin_a;
+
+            result.data[2][0] = z * x * omc - y * sin_a;
+            result.data[2][1] = z * y * omc + x * sin_a;
+            result.data[2][2] = z * z * omc + cos_a;
+
+            return result;
+        }
+
+        fn assertRotationSize(comptime name: []const u8) void {
+            if (r != c or (r != 3 and r != 4)) {
+                @compileError(name ++ " is only defined for 3x3 and 4x4 matrices");
+            }
+        }
+
+        fn assertMat4(comptime name: []const u8) void {
+            if (r != 4 or c != 4) {
+                @compileError(name ++ " is only defined for 4x4 matrices");
+            }
+        }
+
+        /// Right-handed view matrix: the camera looks down -Z, +Y is up, +X is right.
+        /// Same as GLM `lookAtRH` and DirectXMath `XMMatrixLookAtRH`.
+        pub fn lookAtRH(eye: vec.Vec(3, T), target: vec.Vec(3, T), up: vec.Vec(3, T)) Self {
+            comptime assertMat4("lookAtRH");
+
+            const f = target.sub(eye).normalize();
+            const s = f.cross(up).normalize();
+            const u = s.cross(f);
 
             return Self{
                 .data = .{
@@ -368,17 +468,14 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             };
         }
 
-        /// Left-handed lookAt matrix
+        /// Left-handed view matrix: the camera looks down +Z, +Y is up, +X is right.
+        /// Same as GLM `lookAtLH` and DirectXMath `XMMatrixLookAtLH`.
         pub fn lookAtLH(eye: vec.Vec(3, T), target: vec.Vec(3, T), up: vec.Vec(3, T)) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("lookAtLH is only defined for 4x4 matrices");
-                }
-            }
+            comptime assertMat4("lookAtLH");
 
-            const f = target.sub(eye).norm();
-            const s = f.crossLH(up).norm();
-            const u = s.crossLH(f).norm();
+            const f = target.sub(eye).normalize();
+            const s = up.cross(f).normalize();
+            const u = f.cross(s);
 
             return Self{
                 .data = .{
@@ -390,102 +487,87 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             };
         }
 
-        /// Right-handed orthographic projection
-        pub fn orthographicRH(left: T, right: T, bottom: T, top: T, near: T, far: T) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("orthographicRH is only defined for 4x4 matrices");
-                }
-            }
+        /// Right-handed orthographic projection (view space looks down -Z).
+        /// `near` and `far` are positive distances in front of the camera.
+        pub fn orthographicRH(left: T, right: T, bottom: T, top: T, near: T, far: T, depth: DepthRange) Self {
+            comptime assertMat4("orthographicRH");
+            return orthographic(left, right, bottom, top, near, far, depth, -1);
+        }
 
+        /// Left-handed orthographic projection (view space looks down +Z).
+        /// `near` and `far` are positive distances in front of the camera.
+        pub fn orthographicLH(left: T, right: T, bottom: T, top: T, near: T, far: T, depth: DepthRange) Self {
+            comptime assertMat4("orthographicLH");
+            return orthographic(left, right, bottom, top, near, far, depth, 1);
+        }
+
+        /// `forward` is the sign of view-space z in front of the camera (-1 RH, +1 LH).
+        fn orthographic(left: T, right: T, bottom: T, top: T, near: T, far: T, depth: DepthRange, comptime forward: T) Self {
             const rl = right - left;
             const tb = top - bottom;
-            const fnf = far - near;
+            const zn, const zf = depth.ndc(T);
+            // ndc_z = a * distance + b, with ndc_z(near) = zn and ndc_z(far) = zf
+            const a = (zf - zn) / (far - near);
+            const b = (zn * far - zf * near) / (far - near);
 
             return Self{
                 .data = .{
                     .{ 2 / rl, 0, 0, -(right + left) / rl },
                     .{ 0, 2 / tb, 0, -(top + bottom) / tb },
-                    .{ 0, 0, -2 / fnf, -(far + near) / fnf },
+                    .{ 0, 0, forward * a, b },
                     .{ 0, 0, 0, 1 },
                 },
             };
         }
 
-        /// Left-handed orthographic projection
-        pub fn orthographicLH(left: T, right: T, bottom: T, top: T, near: T, far: T) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("orthographicLH is only defined for 4x4 matrices");
-                }
-            }
-
-            const rl = right - left;
-            const tb = top - bottom;
-            const fnf = far - near;
-
-            return Self{
-                .data = .{
-                    .{ 2 / rl, 0, 0, -(right + left) / rl },
-                    .{ 0, 2 / tb, 0, -(top + bottom) / tb },
-                    .{ 0, 0, 2 / fnf, -(far + near) / fnf },
-                    .{ 0, 0, 0, 1 },
-                },
-            };
+        /// Right-handed perspective projection (view space looks down -Z).
+        ///
+        /// `fov` is the vertical field of view in radians, `aspect` is width / height,
+        /// `near` and `far` are positive distances in front of the camera.
+        /// Pass `far = std.math.inf(T)` for an infinite far plane (best combined
+        /// with `.one_to_zero`).
+        pub fn perspectiveRH(fov: T, aspect: T, near: T, far: T, depth: DepthRange) Self {
+            comptime assertMat4("perspectiveRH");
+            return perspective(fov, aspect, near, far, depth, -1);
         }
 
-        /// Right-handed perspective projection (OpenGL-style: Z ∈ [-1,1]).
+        /// Left-handed perspective projection (view space looks down +Z).
         ///
-        /// `fov` in radians
-        pub fn perspectiveRH(fov: T, aspect: T, near: T, far: T) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("perspectiveRH is only defined for 4x4 matrices");
-                }
-            }
+        /// `fov` is the vertical field of view in radians, `aspect` is width / height,
+        /// `near` and `far` are positive distances in front of the camera.
+        /// Pass `far = std.math.inf(T)` for an infinite far plane (best combined
+        /// with `.one_to_zero`).
+        pub fn perspectiveLH(fov: T, aspect: T, near: T, far: T, depth: DepthRange) Self {
+            comptime assertMat4("perspectiveLH");
+            return perspective(fov, aspect, near, far, depth, 1);
+        }
 
-            const f = 1 / math.tan(fov / 2);
-            const fnf = far - near;
+        /// `forward` is the sign of view-space z in front of the camera (-1 RH, +1 LH).
+        fn perspective(fov: T, aspect: T, near: T, far: T, depth: DepthRange, comptime forward: T) Self {
+            const f = 1 / @tan(fov / 2);
+            const zn, const zf = depth.ndc(T);
+            // clip_w = distance, ndc_z = a + b / distance,
+            // with ndc_z(near) = zn and ndc_z(far) = zf
+            const a, const b = if (math.isInf(far)) .{
+                zf,
+                (zn - zf) * near,
+            } else .{
+                (zf * far - zn * near) / (far - near),
+                (zn - zf) * near * far / (far - near),
+            };
 
             return Self{
                 .data = .{
                     .{ f / aspect, 0, 0, 0 },
                     .{ 0, f, 0, 0 },
-                    .{ 0, 0, -(far + near) / fnf, -(2 * far * near) / fnf },
-                    .{ 0, 0, -1, 0 },
-                },
-            };
-        }
-
-        /// Left-handed perspective projection
-        ///
-        /// `fov` in radians
-        pub fn perspectiveLH(fov: T, aspect: T, near: T, far: T) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("perspectiveLH is only defined for 4x4 matrices");
-                }
-            }
-
-            const f = 1 / math.tan(fov / 2);
-            const fnf = far - near;
-
-            return Self{
-                .data = .{
-                    .{ f / aspect, 0, 0, 0 },
-                    .{ 0, f, 0, 0 },
-                    .{ 0, 0, (far + near) / fnf, -(2 * far * near) / fnf },
-                    .{ 0, 0, 1, 0 },
+                    .{ 0, 0, forward * a, b },
+                    .{ 0, 0, forward, 0 },
                 },
             };
         }
 
         pub fn translation(x: T, y: T, z: T) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("translation is only defined for 4x4 matrices");
-                }
-            }
+            comptime assertMat4("translation");
 
             return Self{
                 .data = .{
@@ -498,91 +580,13 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         }
 
         pub fn translationVec3(v: vec.Vec(3, T)) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("translationVec3 is only defined for 4x4 matrices");
-                }
-            }
+            comptime assertMat4("translationVec3");
 
             return Self.translation(v.data[0], v.data[1], v.data[2]);
         }
 
-        /// Returns a right-handed rotation transformation matrix.
-        /// `axis` must be normalized. `angle` takes in radians.
-        pub fn rotationRH(axis: vec.Vec(3, T), angle: T) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("rotation is only defined for 4x4 matrices");
-                }
-            }
-
-            var result = Self.identity();
-
-            const rads = angle;
-            const cos_rads = math.cos(rads);
-            const s = math.sin(rads);
-            const omc = 1.0 - cos_rads;
-
-            const x = axis.data[0];
-            const y = axis.data[1];
-            const z = axis.data[2];
-
-            result.data[0][0] = x * x * omc + cos_rads;
-            result.data[0][1] = x * y * omc - z * s;
-            result.data[0][2] = x * z * omc + y * s;
-
-            result.data[1][0] = y * x * omc + z * s;
-            result.data[1][1] = y * y * omc + cos_rads;
-            result.data[1][2] = y * z * omc - x * s;
-
-            result.data[2][0] = z * x * omc - y * s;
-            result.data[2][1] = z * y * omc + x * s;
-            result.data[2][2] = z * z * omc + cos_rads;
-
-            return result;
-        }
-
-        /// Returns a left-handed rotation transformation matrix.
-        /// `axis` must be normalized. `angle` takes in radians.
-        pub fn rotationLH(axis: vec.Vec(3, T), angle: T) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("rotation is only defined for 4x4 matrices");
-                }
-            }
-
-            var result = Self.identity();
-
-            const rads = angle;
-            const cos_rads = math.cos(rads);
-            const s = -math.sin(rads);
-            const omc = 1.0 - cos_rads;
-
-            const x = axis.data[0];
-            const y = axis.data[1];
-            const z = axis.data[2];
-
-            result.data[0][0] = x * x * omc + cos_rads;
-            result.data[0][1] = x * y * omc - z * s;
-            result.data[0][2] = x * z * omc + y * s;
-
-            result.data[1][0] = y * x * omc + z * s;
-            result.data[1][1] = y * y * omc + cos_rads;
-            result.data[1][2] = y * z * omc - x * s;
-
-            result.data[2][0] = z * x * omc - y * s;
-            result.data[2][1] = z * y * omc + x * s;
-            result.data[2][2] = z * z * omc + cos_rads;
-
-            return result;
-        }
-
         pub fn scaling(x: T, y: T, z: T) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("scaling is only defined for 4x4 matrices");
-                }
-            }
+            comptime assertMat4("scaling");
 
             return Self{
                 .data = .{
@@ -595,11 +599,7 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         }
 
         pub fn scalingVec3(v: vec.Vec(3, T)) Self {
-            comptime {
-                if (r != 4 or c != 4) {
-                    @compileError("scalingVec3 is only defined for 4x4 matrices");
-                }
-            }
+            comptime assertMat4("scalingVec3");
 
             return Self.scaling(v.data[0], v.data[1], v.data[2]);
         }

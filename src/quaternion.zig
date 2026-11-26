@@ -1,244 +1,221 @@
-const vec = @import("vec.zig");
-const mat = @import("matrix.zig");
-
 const std = @import("std");
 
-const EulerOrder = @import("zm.zig").EulerOrder;
-const FrameConvention = @import("zm.zig").FrameConvention;
+const vec = @import("vec.zig");
+const mat = @import("matrix.zig");
+const euler = @import("euler.zig");
 
+const EulerOrder = euler.EulerOrder;
+const EulerFrame = euler.EulerFrame;
+
+/// Rotation quaternion `w + xi + yj + zk` (Hamilton convention).
+///
+/// Memory layout is `x, y, z, w`, the order used by glTF, GPU buffers and most
+/// engines, so arrays of quaternions can be uploaded without conversion.
+/// `init` still takes `w` first, like Eigen and GLM.
+///
+/// Rotations follow the same convention as `Mat.rotation`: the math is the
+/// same in right- and left-handed coordinate systems.
 pub fn Quaternion(comptime T: type) type {
     const type_info = @typeInfo(T);
     switch (type_info) {
         .float => {},
-        else => @compileError("QuaternionBase is only defined for floating point types. Type '" ++ @typeName(T) ++ "' is not supported"),
+        else => @compileError("Quaternion is only defined for floating point types. Type '" ++ @typeName(T) ++ "' is not supported"),
     }
 
-    return struct {
+    // extern: guarantees the x, y, z, w memory layout
+    return extern struct {
         const Self = @This();
 
-        // Data
-        w: T,
         x: T,
         y: T,
         z: T,
+        w: T,
 
-        pub inline fn identity() Self {
-            return Self{
-                .w = 1.0,
-                .x = 0.0,
-                .y = 0.0,
-                .z = 0.0,
-            };
+        pub fn identity() Self {
+            return Self.init(1, 0, 0, 0);
         }
 
-        pub inline fn init(w: T, x: T, y: T, z: T) Self {
-            return Self{
-                .w = w,
-                .x = x,
-                .y = y,
-                .z = z,
-            };
+        /// Note: `w` (the scalar part) comes first.
+        pub fn init(w: T, x: T, y: T, z: T) Self {
+            return Self{ .x = x, .y = y, .z = z, .w = w };
         }
 
-        pub fn fromVec3(w: T, axis: vec.Vec(3, T)) Self {
-            return Self.init(w, axis.data[0], axis.data[1], axis.data[2]);
+        pub fn fromVec3(w: T, v: vec.Vec(3, T)) Self {
+            return Self.init(w, v.data[0], v.data[1], v.data[2]);
         }
 
-        /// `angle` takes in radians
-        pub fn fromAxisAngleRH(axis: vec.Vec(3, T), radians: T) Self {
-            const sin_half_angle = @sin(radians / 2);
-            const w = @cos(radians / 2);
-            return Self.fromVec3(w, axis.norm().scale(sin_half_angle));
+        /// Rotation of `radians` about `axis`. `axis` must be normalized
+        /// (checked in Debug and ReleaseSafe builds).
+        pub fn fromAxisAngle(axis: vec.Vec(3, T), radians: T) Self {
+            if (std.debug.runtime_safety and !axis.isNormalized()) @panic("rotation axis must be normalized");
+            const half = radians / 2;
+            return Self.fromVec3(@cos(half), axis.scale(@sin(half)));
         }
 
-        /// `angle` takes in radians
-        pub fn fromAxisAngleLH(axis: vec.Vec(3, T), radians: T) Self {
-            const sin_half_angle = @sin(-radians / 2);
-            const w = @cos(-radians / 2);
-            return Self.fromVec3(w, axis.norm().scale(sin_half_angle));
+        /// Rotation about the x (0), y (1) or z (2) basis axis.
+        fn fromBasisAxis(axis: u2, radians: T) Self {
+            const half = radians / 2;
+            var q = Self.init(@cos(half), 0, 0, 0);
+            switch (axis) {
+                0 => q.x = @sin(half),
+                1 => q.y = @sin(half),
+                2 => q.z = @sin(half),
+                3 => unreachable,
+            }
+            return q;
         }
 
-        pub fn fromEulerAnglesRH(v: vec.Vec(3, T), order: EulerOrder, frame: FrameConvention) Self {
-            const x = Self.fromAxisAngleRH(vec.Vec(3, T){ .data = .{ 1, 0, 0 } }, v.data[0]);
-            const y = Self.fromAxisAngleRH(vec.Vec(3, T){ .data = .{ 0, 1, 0 } }, v.data[1]);
-            const z = Self.fromAxisAngleRH(vec.Vec(3, T){ .data = .{ 0, 0, 1 } }, v.data[2]);
-
-            return composeEuler(x, y, z, order, frame);
-        }
-
-        pub fn fromEulerAnglesLH(v: vec.Vec(3, T), order: EulerOrder, frame: FrameConvention) Self {
-            const x = Self.fromAxisAngleLH(vec.Vec(3, T){ .data = .{ 1, 0, 0 } }, v.data[0]);
-            const y = Self.fromAxisAngleLH(vec.Vec(3, T){ .data = .{ 0, 1, 0 } }, v.data[1]);
-            const z = Self.fromAxisAngleLH(vec.Vec(3, T){ .data = .{ 0, 0, 1 } }, v.data[2]);
-
-            return composeEuler(x, y, z, order, frame);
-        }
-
-        /// Intrinsic rotations compose left to right (`a * b * c`), extrinsic
-        /// rotations about fixed axes compose in reverse (`c * b * a`).
-        fn composeEuler(x: Self, y: Self, z: Self, order: EulerOrder, frame: FrameConvention) Self {
-            const a, const b, const c = switch (order) {
-                .xyz => .{ x, y, z },
-                .xzy => .{ x, z, y },
-                .yxz => .{ y, x, z },
-                .yzx => .{ y, z, x },
-                .zxy => .{ z, x, y },
-                .zyx => .{ z, y, x },
-            };
+        /// Rotation from Euler angles. `angles` are in sequence order: `angles.data[0]`
+        /// is the angle of the first rotation in `order`. See `zm.euler` for the conventions.
+        pub fn fromEuler(angles: vec.Vec(3, T), order: EulerOrder, frame: EulerFrame) Self {
+            const axes = order.axes();
+            const q0 = fromBasisAxis(axes[0], angles.data[0]);
+            const q1 = fromBasisAxis(axes[1], angles.data[1]);
+            const q2 = fromBasisAxis(axes[2], angles.data[2]);
             return switch (frame) {
-                .intrinsic => a.multiply(b).multiply(c),
-                .extrinsic => c.multiply(b).multiply(a),
+                .intrinsic => q0.mul(q1).mul(q2),
+                .extrinsic => q2.mul(q1).mul(q0),
             };
         }
 
+        /// From a pure rotation matrix.
         pub fn fromMat3(m: mat.Mat(3, 3, T)) Self {
-            // https://www.euclideanspace.com/maths/geometry/rotations/conversions/matrixToQuaternion/
-            const trace = m.trace();
-            var q: Self = undefined;
-
-            if (trace > 0) {
-                const s = @sqrt(trace + 1.0) * 2.0;
-                q.w = 0.25 * s;
-                q.x = (m.data[2][1] - m.data[1][2]) / s;
-                q.y = (m.data[0][2] - m.data[2][0]) / s;
-                q.z = (m.data[1][0] - m.data[0][1]) / s;
-            } else if (m.data[0][0] > m.data[1][1] and m.data[0][0] > m.data[2][2]) {
-                const s = @sqrt(1.0 + m.data[0][0] - m.data[1][1] - m.data[2][2]) * 2.0;
-                q.w = (m.data[2][1] - m.data[1][2]) / s;
-                q.x = 0.25 * s;
-                q.y = (m.data[0][1] + m.data[1][0]) / s;
-                q.z = (m.data[0][2] + m.data[2][0]) / s;
-            } else if (m.data[1][1] > m.data[2][2]) {
-                const s = @sqrt(1.0 + m.data[1][1] - m.data[0][0] - m.data[2][2]) * 2.0;
-                q.w = (m.data[0][2] - m.data[2][0]) / s;
-                q.x = (m.data[0][1] + m.data[1][0]) / s;
-                q.y = 0.25 * s;
-                q.z = (m.data[1][2] + m.data[2][1]) / s;
-            } else {
-                const s = @sqrt(1.0 + m.data[2][2] - m.data[0][0] - m.data[1][1]) * 2.0;
-                q.w = (m.data[1][0] - m.data[0][1]) / s;
-                q.x = (m.data[0][2] + m.data[2][0]) / s;
-                q.y = (m.data[1][2] + m.data[2][1]) / s;
-                q.z = 0.25 * s;
-            }
-
-            return q;
+            return fromRotationPart(m);
         }
 
+        /// From the rotation part (upper-left 3x3) of a 4x4 transform. Translation is ignored.
+        /// The upper-left 3x3 must be a pure rotation (no scale or shear).
         pub fn fromMat4(m: mat.Mat(4, 4, T)) Self {
+            return fromRotationPart(m);
+        }
+
+        fn fromRotationPart(m: anytype) Self {
             // https://www.euclideanspace.com/maths/geometry/rotations/conversions/matrixToQuaternion/
-            const trace = m.data[0][0] + m.data[1][1] + m.data[2][2];
+            const d = m.data;
+            const trace = d[0][0] + d[1][1] + d[2][2];
             var q: Self = undefined;
 
             if (trace > 0) {
                 const s = @sqrt(trace + 1.0) * 2.0;
                 q.w = 0.25 * s;
-                q.x = (m.data[2][1] - m.data[1][2]) / s;
-                q.y = (m.data[0][2] - m.data[2][0]) / s;
-                q.z = (m.data[1][0] - m.data[0][1]) / s;
-            } else if (m.data[0][0] > m.data[1][1] and m.data[0][0] > m.data[2][2]) {
-                const s = @sqrt(1.0 + m.data[0][0] - m.data[1][1] - m.data[2][2]) * 2.0;
-                q.w = (m.data[2][1] - m.data[1][2]) / s;
+                q.x = (d[2][1] - d[1][2]) / s;
+                q.y = (d[0][2] - d[2][0]) / s;
+                q.z = (d[1][0] - d[0][1]) / s;
+            } else if (d[0][0] > d[1][1] and d[0][0] > d[2][2]) {
+                const s = @sqrt(1.0 + d[0][0] - d[1][1] - d[2][2]) * 2.0;
+                q.w = (d[2][1] - d[1][2]) / s;
                 q.x = 0.25 * s;
-                q.y = (m.data[0][1] + m.data[1][0]) / s;
-                q.z = (m.data[0][2] + m.data[2][0]) / s;
-            } else if (m.data[1][1] > m.data[2][2]) {
-                const s = @sqrt(1.0 + m.data[1][1] - m.data[0][0] - m.data[2][2]) * 2.0;
-                q.w = (m.data[0][2] - m.data[2][0]) / s;
-                q.x = (m.data[0][1] + m.data[1][0]) / s;
+                q.y = (d[0][1] + d[1][0]) / s;
+                q.z = (d[0][2] + d[2][0]) / s;
+            } else if (d[1][1] > d[2][2]) {
+                const s = @sqrt(1.0 + d[1][1] - d[0][0] - d[2][2]) * 2.0;
+                q.w = (d[0][2] - d[2][0]) / s;
+                q.x = (d[0][1] + d[1][0]) / s;
                 q.y = 0.25 * s;
-                q.z = (m.data[1][2] + m.data[2][1]) / s;
+                q.z = (d[1][2] + d[2][1]) / s;
             } else {
-                const s = @sqrt(1.0 + m.data[2][2] - m.data[0][0] - m.data[1][1]) * 2.0;
-                q.w = (m.data[1][0] - m.data[0][1]) / s;
-                q.x = (m.data[0][2] + m.data[2][0]) / s;
-                q.y = (m.data[1][2] + m.data[2][1]) / s;
+                const s = @sqrt(1.0 + d[2][2] - d[0][0] - d[1][1]) * 2.0;
+                q.w = (d[1][0] - d[0][1]) / s;
+                q.x = (d[0][2] + d[2][0]) / s;
+                q.y = (d[1][2] + d[2][1]) / s;
                 q.z = 0.25 * s;
             }
 
             return q;
         }
 
-        pub fn add(lhs: Self, rhs: Self) Self {
-            return Self.init(lhs.w + rhs.w, lhs.x + rhs.x, lhs.y + rhs.y, lhs.z + rhs.z);
+        pub fn add(self: Self, other: Self) Self {
+            return Self.init(self.w + other.w, self.x + other.x, self.y + other.y, self.z + other.z);
         }
 
-        pub fn sub(lhs: Self, rhs: Self) Self {
-            return Self.init(lhs.w - rhs.w, lhs.x - rhs.x, lhs.y - rhs.y, lhs.z - rhs.z);
+        pub fn addAssign(self: *Self, other: Self) void {
+            self.* = self.add(other);
         }
 
-        /// Non-mutable scale function
+        pub fn sub(self: Self, other: Self) Self {
+            return Self.init(self.w - other.w, self.x - other.x, self.y - other.y, self.z - other.z);
+        }
+
+        pub fn subAssign(self: *Self, other: Self) void {
+            self.* = self.sub(other);
+        }
+
         pub fn scale(self: Self, scalar: T) Self {
             return Self.init(self.w * scalar, self.x * scalar, self.y * scalar, self.z * scalar);
         }
 
-        /// Mutable scale function
-        pub fn scaleAssign(self: *Self, scalar: T) Self {
-            self.w *= scalar;
-            self.x *= scalar;
-            self.y *= scalar;
-            self.z *= scalar;
-
-            return self.*;
+        pub fn scaleAssign(self: *Self, scalar: T) void {
+            self.* = self.scale(scalar);
         }
 
         pub fn neg(self: Self) Self {
-            return self.scale(-1.0);
+            return self.scale(-1);
         }
 
-        pub fn normalize(self: *Self) void {
-            const m = @sqrt(self.w * self.w + self.x * self.x + self.y * self.y + self.z * self.z);
-            if (m > 0.0) {
-                const i_m = 1.0 / m;
-                self.w *= i_m;
-                self.x *= i_m;
-                self.y *= i_m;
-                self.z *= i_m;
-            } else {
-                self.* = Self.identity();
-            }
+        /// Hamilton product `self * other`: the rotation `other` followed by `self`.
+        pub fn mul(self: Self, other: Self) Self {
+            return Self{
+                .w = self.w * other.w - self.x * other.x - self.y * other.y - self.z * other.z,
+                .x = self.w * other.x + self.x * other.w + self.y * other.z - self.z * other.y,
+                .y = self.w * other.y - self.x * other.z + self.y * other.w + self.z * other.x,
+                .z = self.w * other.z + self.x * other.y - self.y * other.x + self.z * other.w,
+            };
         }
 
-        pub inline fn conjugate(self: Self) Self {
+        /// `self = self * other`.
+        pub fn mulAssign(self: *Self, other: Self) void {
+            self.* = self.mul(other);
+        }
+
+        pub fn dot(self: Self, other: Self) T {
+            return self.w * other.w + self.x * other.x + self.y * other.y + self.z * other.z;
+        }
+
+        pub fn lenSq(self: Self) T {
+            return self.dot(self);
+        }
+
+        pub fn len(self: Self) T {
+            return @sqrt(self.lenSq());
+        }
+
+        /// `true` if `|self|` is 1 within the same tolerance as `Vec.isNormalized`.
+        pub fn isNormalized(self: Self) bool {
+            return @abs(self.lenSq() - 1) <= vec.Vec(4, T).normalized_tolerance;
+        }
+
+        /// Unit quaternion in the direction of `self`. `self` must not be zero.
+        pub fn normalize(self: Self) Self {
+            const magnitude = self.len();
+            if (std.debug.runtime_safety and magnitude == 0) @panic("cannot normalize a zero quaternion");
+            return self.scale(1 / magnitude);
+        }
+
+        pub fn conjugate(self: Self) Self {
             return Self.init(self.w, -self.x, -self.y, -self.z);
         }
 
-        pub fn multiply(lhs: Self, rhs: Self) Self {
-            return Self{
-                .w = lhs.w * rhs.w - lhs.x * rhs.x - lhs.y * rhs.y - lhs.z * rhs.z,
-                .x = lhs.w * rhs.x + lhs.x * rhs.w + lhs.y * rhs.z - lhs.z * rhs.y,
-                .y = lhs.w * rhs.y - lhs.x * rhs.z + lhs.y * rhs.w + lhs.z * rhs.x,
-                .z = lhs.w * rhs.z + lhs.x * rhs.y - lhs.y * rhs.x + lhs.z * rhs.w,
-            };
-        }
-
+        /// Multiplicative inverse. For unit quaternions this equals `conjugate`,
+        /// which is cheaper. `self` must not be zero.
         pub fn inverse(self: Self) Self {
-            const norm_sq = self.w * self.w + self.x * self.x + self.y * self.y + self.z * self.z;
-            if (norm_sq == 0) {
-                return Self.identity();
-            }
-            const inv_norm_sq = 1.0 / norm_sq;
-            return Self{
-                .w = self.w * inv_norm_sq,
-                .x = -self.x * inv_norm_sq,
-                .y = -self.y * inv_norm_sq,
-                .z = -self.z * inv_norm_sq,
-            };
-        }
-
-        pub fn dot(lhs: Self, rhs: Self) T {
-            return lhs.w * rhs.w + lhs.x * rhs.x + lhs.y * rhs.y + lhs.z * rhs.z;
+            const len_sq = self.lenSq();
+            if (std.debug.runtime_safety and len_sq == 0) @panic("cannot invert a zero quaternion");
+            return self.conjugate().scale(1 / len_sq);
         }
 
         /// Component-wise linear interpolation (result is not normalized).
         /// Extrapolates if `t` is outside of 0..1 range.
-        pub fn lerp(a: Self, b: Self, t: T) Self {
-            const w = std.math.lerp(a.w, b.w, t);
-            const x = std.math.lerp(a.x, b.x, t);
-            const y = std.math.lerp(a.y, b.y, t);
-            const z = std.math.lerp(a.z, b.z, t);
+        pub fn lerp(self: Self, other: Self, t: T) Self {
+            return Self.init(
+                std.math.lerp(self.w, other.w, t),
+                std.math.lerp(self.x, other.x, t),
+                std.math.lerp(self.y, other.y, t),
+                std.math.lerp(self.z, other.z, t),
+            );
+        }
 
-            return Self.init(w, x, y, z);
+        pub fn lerpAssign(self: *Self, other: Self, t: T) void {
+            self.* = self.lerp(other, t);
         }
 
         /// Spherical interpolation along the shortest arc. Inputs should be unit quaternions.
@@ -247,7 +224,7 @@ pub fn Quaternion(comptime T: type) type {
         pub fn slerp(qa: Self, qb: Self, t: T) Self {
             var a = 1.0 - t;
             var b = t;
-            const d = qa.w * qb.w + qa.x * qb.x + qa.y * qb.y + qa.z * qb.z;
+            const d = qa.dot(qb);
             var c = @abs(d);
             // take the shortest arc (q and -q represent the same rotation)
             const sign: T = if (d < 0) -1 else 1;
@@ -262,9 +239,7 @@ pub fn Quaternion(comptime T: type) type {
 
             // nearly parallel: normalized lerp is accurate and avoids dividing by sin(~0)
             b *= sign;
-            var result = Self.init(qa.w * a + qb.w * b, qa.x * a + qb.x * b, qa.y * a + qb.y * b, qa.z * a + qb.z * b);
-            result.normalize();
-            return result;
+            return Self.init(qa.w * a + qb.w * b, qa.x * a + qb.x * b, qa.y * a + qb.y * b, qa.z * a + qb.z * b).normalize();
         }
     };
 }
