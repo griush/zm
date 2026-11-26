@@ -91,33 +91,32 @@ pub fn Quaternion(comptime T: type) type {
 
         fn fromRotationPart(m: anytype) Self {
             // https://www.euclideanspace.com/maths/geometry/rotations/conversions/matrixToQuaternion/
-            const d = m.data;
-            const trace = d[0][0] + d[1][1] + d[2][2];
+            const trace = m.at(0, 0) + m.at(1, 1) + m.at(2, 2);
             var q: Self = undefined;
 
             if (trace > 0) {
                 const s = @sqrt(trace + 1.0) * 2.0;
                 q.w = 0.25 * s;
-                q.x = (d[2][1] - d[1][2]) / s;
-                q.y = (d[0][2] - d[2][0]) / s;
-                q.z = (d[1][0] - d[0][1]) / s;
-            } else if (d[0][0] > d[1][1] and d[0][0] > d[2][2]) {
-                const s = @sqrt(1.0 + d[0][0] - d[1][1] - d[2][2]) * 2.0;
-                q.w = (d[2][1] - d[1][2]) / s;
+                q.x = (m.at(2, 1) - m.at(1, 2)) / s;
+                q.y = (m.at(0, 2) - m.at(2, 0)) / s;
+                q.z = (m.at(1, 0) - m.at(0, 1)) / s;
+            } else if (m.at(0, 0) > m.at(1, 1) and m.at(0, 0) > m.at(2, 2)) {
+                const s = @sqrt(1.0 + m.at(0, 0) - m.at(1, 1) - m.at(2, 2)) * 2.0;
+                q.w = (m.at(2, 1) - m.at(1, 2)) / s;
                 q.x = 0.25 * s;
-                q.y = (d[0][1] + d[1][0]) / s;
-                q.z = (d[0][2] + d[2][0]) / s;
-            } else if (d[1][1] > d[2][2]) {
-                const s = @sqrt(1.0 + d[1][1] - d[0][0] - d[2][2]) * 2.0;
-                q.w = (d[0][2] - d[2][0]) / s;
-                q.x = (d[0][1] + d[1][0]) / s;
+                q.y = (m.at(0, 1) + m.at(1, 0)) / s;
+                q.z = (m.at(0, 2) + m.at(2, 0)) / s;
+            } else if (m.at(1, 1) > m.at(2, 2)) {
+                const s = @sqrt(1.0 + m.at(1, 1) - m.at(0, 0) - m.at(2, 2)) * 2.0;
+                q.w = (m.at(0, 2) - m.at(2, 0)) / s;
+                q.x = (m.at(0, 1) + m.at(1, 0)) / s;
                 q.y = 0.25 * s;
-                q.z = (d[1][2] + d[2][1]) / s;
+                q.z = (m.at(1, 2) + m.at(2, 1)) / s;
             } else {
-                const s = @sqrt(1.0 + d[2][2] - d[0][0] - d[1][1]) * 2.0;
-                q.w = (d[1][0] - d[0][1]) / s;
-                q.x = (d[0][2] + d[2][0]) / s;
-                q.y = (d[1][2] + d[2][1]) / s;
+                const s = @sqrt(1.0 + m.at(2, 2) - m.at(0, 0) - m.at(1, 1)) * 2.0;
+                q.w = (m.at(1, 0) - m.at(0, 1)) / s;
+                q.x = (m.at(0, 2) + m.at(2, 0)) / s;
+                q.y = (m.at(1, 2) + m.at(2, 1)) / s;
                 q.z = 0.25 * s;
             }
 

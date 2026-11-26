@@ -33,16 +33,17 @@ pub const DepthRange = enum {
 /// Matrix of `r` rows and `c` columns.
 ///
 /// Conventions:
-/// - Storage is row-major: `data[row][col]`.
+/// - Storage is column-major: `data[col][row]`, so `data[j]` is column `j`.
+///   Use `at(row, col)` / `set(row, col, v)` for element access in
+///   mathematical order, and `fromRows` to write a literal the way it reads.
 /// - Vectors are columns, multiplied on the right: `m.mulVec(v)` is `M * v`.
 /// - Transforms therefore compose right to left: `T.mul(R).mul(S)`
 ///   scales first, then rotates, then translates.
-/// - Translation lives in the last column (`data[0..3][3]`).
+/// - Translation lives in the last column (`data[3]`, contiguous).
 ///
-/// This is the mathematical convention used by GLM, Eigen and most textbooks,
-/// but the storage is the transpose of what GLSL/HLSL expect by default
-/// (column-major). Upload `m.transpose()`, or pass `transpose = GL_TRUE` to
-/// `glUniformMatrix*`, or declare the matrix `row_major` in GLSL/HLSL.
+/// This matches GLM, and the memory layout GLSL, HLSL (as compiled to SPIR-V
+/// by default), Slang and WGSL expect: matrices can be copied to GPU buffers
+/// as-is, without transposing.
 pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
     if (r < 1 or c < 1) {
         @compileError("Mat of 0 or negative dimension is not allowed");
@@ -57,7 +58,8 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
     return struct {
         const Self = @This();
 
-        data: [r][c]T,
+        /// Column-major: `data[col][row]`.
+        data: [c][r]T,
 
         pub fn rows() comptime_int {
             return r;
@@ -67,11 +69,37 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return c;
         }
 
-        pub fn zero() Self {
+        /// Builds a matrix from its rows, so literals read in mathematical order.
+        pub fn fromRows(m: [r][c]T) Self {
             var result: Self = undefined;
             inline for (0..r) |i| {
                 inline for (0..c) |j| {
-                    result.data[i][j] = 0.0;
+                    result.data[j][i] = m[i][j];
+                }
+            }
+            return result;
+        }
+
+        /// Builds a matrix from its columns (the storage layout).
+        pub fn fromCols(m: [c][r]T) Self {
+            return .{ .data = m };
+        }
+
+        /// Element at `row`, `col`.
+        pub inline fn at(self: Self, row: usize, col: usize) T {
+            return self.data[col][row];
+        }
+
+        /// Sets the element at `row`, `col`.
+        pub inline fn set(self: *Self, row: usize, col: usize, v: T) void {
+            self.data[col][row] = v;
+        }
+
+        pub fn zero() Self {
+            var result: Self = undefined;
+            inline for (0..c) |j| {
+                inline for (0..r) |i| {
+                    result.data[j][i] = 0.0;
                 }
             }
             return result;
@@ -101,63 +129,63 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
 
         pub fn add(self: Self, other: Self) Self {
             var result: Self = undefined;
-            inline for (0..r) |i| {
-                inline for (0..c) |j| {
-                    result.data[i][j] = self.data[i][j] + other.data[i][j];
+            inline for (0..c) |j| {
+                inline for (0..r) |i| {
+                    result.data[j][i] = self.data[j][i] + other.data[j][i];
                 }
             }
             return result;
         }
 
         pub fn addAssign(self: *Self, other: Self) void {
-            inline for (0..r) |i| {
-                inline for (0..c) |j| {
-                    self.data[i][j] += other.data[i][j];
+            inline for (0..c) |j| {
+                inline for (0..r) |i| {
+                    self.data[j][i] += other.data[j][i];
                 }
             }
         }
 
         pub fn sub(self: Self, other: Self) Self {
             var result: Self = undefined;
-            inline for (0..r) |i| {
-                inline for (0..c) |j| {
-                    result.data[i][j] = self.data[i][j] - other.data[i][j];
+            inline for (0..c) |j| {
+                inline for (0..r) |i| {
+                    result.data[j][i] = self.data[j][i] - other.data[j][i];
                 }
             }
             return result;
         }
 
         pub fn subAssign(self: *Self, other: Self) void {
-            inline for (0..r) |i| {
-                inline for (0..c) |j| {
-                    self.data[i][j] -= other.data[i][j];
+            inline for (0..c) |j| {
+                inline for (0..r) |i| {
+                    self.data[j][i] -= other.data[j][i];
                 }
             }
         }
 
         pub fn scale(self: Self, scalar: T) Self {
             var result: Self = undefined;
-            inline for (0..r) |i| {
-                inline for (0..c) |j| {
-                    result.data[i][j] = self.data[i][j] * scalar;
+            inline for (0..c) |j| {
+                inline for (0..r) |i| {
+                    result.data[j][i] = self.data[j][i] * scalar;
                 }
             }
             return result;
         }
 
         pub fn scaleAssign(self: *Self, scalar: T) void {
-            inline for (0..r) |i| {
-                inline for (0..c) |j| {
-                    self.data[i][j] *= scalar;
+            inline for (0..c) |j| {
+                inline for (0..r) |i| {
+                    self.data[j][i] *= scalar;
                 }
             }
         }
 
         pub fn transpose(self: Self) Mat(c, r, T) {
             var result: Mat(c, r, T) = undefined;
-            inline for (0..r) |i| {
-                inline for (0..c) |j| {
-                    result.data[j][i] = self.data[i][j];
+            inline for (0..c) |j| {
+                inline for (0..r) |i| {
+                    result.data[i][j] = self.data[j][i];
                 }
             }
             return result;
@@ -168,6 +196,9 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         }
 
         /// Matrix product `self * other`. `other` can be any `Mat(c, k, T)`.
+        ///
+        /// Column `j` of the result is `sum_k self.col[k] * other(k, j)`:
+        /// broadcasts and FMAs over contiguous columns, no horizontal adds.
         pub fn mul(self: Self, other: anytype) Mat(r, @TypeOf(other).cols(), T) {
             comptime {
                 if (c != @TypeOf(other).rows()) {
@@ -176,15 +207,15 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             }
 
             const oc = @TypeOf(other).cols();
-            const V = @Vector(oc, T);
+            const V = @Vector(r, T);
             var result: Mat(r, oc, T) = undefined;
-            for (0..r) |i| {
+            for (0..oc) |j| {
                 var acc: V = @splat(0);
                 for (0..c) |k| {
-                    const brow: V = other.data[k]; // array -> vector
-                    acc = @mulAdd(V, @splat(self.data[i][k]), brow, acc);
+                    const acol: V = self.data[k]; // array -> vector
+                    acc = @mulAdd(V, acol, @splat(other.data[j][k]), acc);
                 }
-                result.data[i] = acc; // vector -> array
+                result.data[j] = acc; // vector -> array
             }
             return result;
         }
@@ -200,18 +231,15 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         }
 
         /// Matrix-vector product `self * v` (column vector).
+        ///
+        /// Computed as `sum_j col[j] * v[j]`: broadcasts and FMAs, no horizontal adds.
         pub fn mulVec(self: Self, v: vec.Vec(c, T)) vec.Vec(r, T) {
-            var result: vec.Vec(r, T) = undefined;
-
-            inline for (0..r) |i| {
-                var sum: T = 0;
-                inline for (0..c) |j| {
-                    sum += self.data[i][j] * v.data[j];
-                }
-                result.data[i] = sum;
+            const V = @Vector(r, T);
+            var acc: V = @splat(0);
+            inline for (0..c) |j| {
+                acc = @mulAdd(V, self.data[j], @splat(v.data[j]), acc);
             }
-
-            return result;
+            return .{ .data = acc };
         }
 
         /// Returns the sum of the diagonal
@@ -229,7 +257,7 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return result;
         }
 
-        /// Recursive Laplace expansion. O(N!)
+        /// Recursive Laplace expansion along the first column. O(N!)
         pub fn determinant(self: Self) T {
             comptime {
                 if (r != c) {
@@ -245,28 +273,28 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             }
 
             var det: T = 0;
-            inline for (0..c) |col| {
-                const sign: T = if (col % 2 == 0) 1 else -1;
-                const minor_matrix = self.minor(0, col);
-                det += sign * self.data[0][col] * minor_matrix.determinant();
+            inline for (0..r) |row| {
+                const sign: T = if (row % 2 == 0) 1 else -1;
+                const minor_matrix = self.minor(row, 0);
+                det += sign * self.data[0][row] * minor_matrix.determinant();
             }
             return det;
         }
 
         /// Compute the minor matrix after removing row and col
         pub fn minor(self: Self, row: usize, col: usize) Mat(r - 1, c - 1, T) {
-            var result = Mat(r - 1, c - 1, T).zero();
+            var result: Mat(r - 1, c - 1, T) = undefined;
 
-            var rr: usize = 0;
-            for (0..r) |i| {
-                if (i == row) continue;
-                var cc: usize = 0;
-                for (0..c) |j| {
-                    if (j == col) continue;
-                    result.data[rr][cc] = self.data[i][j];
-                    cc += 1;
+            var cc: usize = 0;
+            for (0..c) |j| {
+                if (j == col) continue;
+                var rr: usize = 0;
+                for (0..r) |i| {
+                    if (i == row) continue;
+                    result.data[cc][rr] = self.data[j][i];
+                    rr += 1;
                 }
-                rr += 1;
+                cc += 1;
             }
             return result;
         }
@@ -282,22 +310,12 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             const det_val = self.determinant();
             if (det_val == 0) return error.singular;
 
-            var cof: Self = undefined;
-
-            inline for (0..r) |i| {
-                inline for (0..c) |j| {
-                    const m = self.minor(i, j);
-                    const sign: T = if (((i + j) % 2) == 0) 1 else -1;
-                    cof.data[i][j] = sign * m.determinant();
-                }
-            }
-
-            const adj = cof.transpose();
+            // inverse = adjugate / det, where adjugate(i, j) = cofactor(j, i)
             var inv: Self = undefined;
-
             inline for (0..r) |i| {
                 inline for (0..c) |j| {
-                    inv.data[i][j] = adj.data[i][j] / det_val;
+                    const sign: T = if (((i + j) % 2) == 0) 1 else -1;
+                    inv.set(i, j, sign * self.minor(j, i).determinant() / det_val);
                 }
             }
 
@@ -305,6 +323,8 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         }
 
         /// Closed-form 4x4 inverse (no singularity check).
+        /// Layout-agnostic: inverse(Mᵀ) = inverse(M)ᵀ, so it works on the
+        /// storage directly.
         pub fn fastInverse(self: Self) Self {
             comptime assertMat4("fastInverse");
             const m = self.data;
@@ -377,17 +397,17 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             // From https://www.euclideanspace.com/maths/geometry/rotations/conversions/quaternionToMatrix/index.htm
             var result = Self.identity();
 
-            result.data[0][0] = 1 - 2 * q.y * q.y - 2 * q.z * q.z;
-            result.data[0][1] = 2 * q.x * q.y - 2 * q.z * q.w;
-            result.data[0][2] = 2 * q.x * q.z + 2 * q.y * q.w;
+            result.set(0, 0, 1 - 2 * q.y * q.y - 2 * q.z * q.z);
+            result.set(0, 1, 2 * q.x * q.y - 2 * q.z * q.w);
+            result.set(0, 2, 2 * q.x * q.z + 2 * q.y * q.w);
 
-            result.data[1][0] = 2 * q.x * q.y + 2 * q.z * q.w;
-            result.data[1][1] = 1 - 2 * q.x * q.x - 2 * q.z * q.z;
-            result.data[1][2] = 2 * q.y * q.z - 2 * q.x * q.w;
+            result.set(1, 0, 2 * q.x * q.y + 2 * q.z * q.w);
+            result.set(1, 1, 1 - 2 * q.x * q.x - 2 * q.z * q.z);
+            result.set(1, 2, 2 * q.y * q.z - 2 * q.x * q.w);
 
-            result.data[2][0] = 2 * q.x * q.z - 2 * q.y * q.w;
-            result.data[2][1] = 2 * q.y * q.z + 2 * q.x * q.w;
-            result.data[2][2] = 1 - 2 * q.x * q.x - 2 * q.y * q.y;
+            result.set(2, 0, 2 * q.x * q.z - 2 * q.y * q.w);
+            result.set(2, 1, 2 * q.y * q.z + 2 * q.x * q.w);
+            result.set(2, 2, 1 - 2 * q.x * q.x - 2 * q.y * q.y);
 
             return result;
         }
@@ -421,17 +441,17 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             const y = axis.data[1];
             const z = axis.data[2];
 
-            result.data[0][0] = x * x * omc + cos_a;
-            result.data[0][1] = x * y * omc - z * sin_a;
-            result.data[0][2] = x * z * omc + y * sin_a;
+            result.set(0, 0, x * x * omc + cos_a);
+            result.set(0, 1, x * y * omc - z * sin_a);
+            result.set(0, 2, x * z * omc + y * sin_a);
 
-            result.data[1][0] = y * x * omc + z * sin_a;
-            result.data[1][1] = y * y * omc + cos_a;
-            result.data[1][2] = y * z * omc - x * sin_a;
+            result.set(1, 0, y * x * omc + z * sin_a);
+            result.set(1, 1, y * y * omc + cos_a);
+            result.set(1, 2, y * z * omc - x * sin_a);
 
-            result.data[2][0] = z * x * omc - y * sin_a;
-            result.data[2][1] = z * y * omc + x * sin_a;
-            result.data[2][2] = z * z * omc + cos_a;
+            result.set(2, 0, z * x * omc - y * sin_a);
+            result.set(2, 1, z * y * omc + x * sin_a);
+            result.set(2, 2, z * z * omc + cos_a);
 
             return result;
         }
@@ -457,14 +477,12 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             const s = f.cross(up).normalize();
             const u = s.cross(f);
 
-            return Self{
-                .data = .{
-                    .{ s.data[0], s.data[1], s.data[2], -s.dot(eye) },
-                    .{ u.data[0], u.data[1], u.data[2], -u.dot(eye) },
-                    .{ -f.data[0], -f.data[1], -f.data[2], f.dot(eye) },
-                    .{ 0, 0, 0, 1 },
-                },
-            };
+            return Self.fromRows(.{
+                .{ s.data[0], s.data[1], s.data[2], -s.dot(eye) },
+                .{ u.data[0], u.data[1], u.data[2], -u.dot(eye) },
+                .{ -f.data[0], -f.data[1], -f.data[2], f.dot(eye) },
+                .{ 0, 0, 0, 1 },
+            });
         }
 
         /// Left-handed view matrix: the camera looks down +Z, +Y is up, +X is right.
@@ -476,14 +494,12 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             const s = up.cross(f).normalize();
             const u = f.cross(s);
 
-            return Self{
-                .data = .{
-                    .{ s.data[0], s.data[1], s.data[2], -s.dot(eye) },
-                    .{ u.data[0], u.data[1], u.data[2], -u.dot(eye) },
-                    .{ f.data[0], f.data[1], f.data[2], -f.dot(eye) },
-                    .{ 0, 0, 0, 1 },
-                },
-            };
+            return Self.fromRows(.{
+                .{ s.data[0], s.data[1], s.data[2], -s.dot(eye) },
+                .{ u.data[0], u.data[1], u.data[2], -u.dot(eye) },
+                .{ f.data[0], f.data[1], f.data[2], -f.dot(eye) },
+                .{ 0, 0, 0, 1 },
+            });
         }
 
         /// Right-handed orthographic projection (view space looks down -Z).
@@ -509,14 +525,12 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             const a = (zf - zn) / (far - near);
             const b = (zn * far - zf * near) / (far - near);
 
-            return Self{
-                .data = .{
-                    .{ 2 / rl, 0, 0, -(right + left) / rl },
-                    .{ 0, 2 / tb, 0, -(top + bottom) / tb },
-                    .{ 0, 0, forward * a, b },
-                    .{ 0, 0, 0, 1 },
-                },
-            };
+            return Self.fromRows(.{
+                .{ 2 / rl, 0, 0, -(right + left) / rl },
+                .{ 0, 2 / tb, 0, -(top + bottom) / tb },
+                .{ 0, 0, forward * a, b },
+                .{ 0, 0, 0, 1 },
+            });
         }
 
         /// Right-handed perspective projection (view space looks down -Z).
@@ -555,27 +569,23 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
                 (zn - zf) * near * far / (far - near),
             };
 
-            return Self{
-                .data = .{
-                    .{ f / aspect, 0, 0, 0 },
-                    .{ 0, f, 0, 0 },
-                    .{ 0, 0, forward * a, b },
-                    .{ 0, 0, forward, 0 },
-                },
-            };
+            return Self.fromRows(.{
+                .{ f / aspect, 0, 0, 0 },
+                .{ 0, f, 0, 0 },
+                .{ 0, 0, forward * a, b },
+                .{ 0, 0, forward, 0 },
+            });
         }
 
         pub fn translation(x: T, y: T, z: T) Self {
             comptime assertMat4("translation");
 
-            return Self{
-                .data = .{
-                    .{ 1, 0, 0, x },
-                    .{ 0, 1, 0, y },
-                    .{ 0, 0, 1, z },
-                    .{ 0, 0, 0, 1 },
-                },
-            };
+            return Self.fromRows(.{
+                .{ 1, 0, 0, x },
+                .{ 0, 1, 0, y },
+                .{ 0, 0, 1, z },
+                .{ 0, 0, 0, 1 },
+            });
         }
 
         pub fn translationVec3(v: vec.Vec(3, T)) Self {
@@ -587,14 +597,12 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         pub fn scaling(x: T, y: T, z: T) Self {
             comptime assertMat4("scaling");
 
-            return Self{
-                .data = .{
-                    .{ x, 0, 0, 0 },
-                    .{ 0, y, 0, 0 },
-                    .{ 0, 0, z, 0 },
-                    .{ 0, 0, 0, 1 },
-                },
-            };
+            return Self.fromRows(.{
+                .{ x, 0, 0, 0 },
+                .{ 0, y, 0, 0 },
+                .{ 0, 0, z, 0 },
+                .{ 0, 0, 0, 1 },
+            });
         }
 
         pub fn scalingVec3(v: vec.Vec(3, T)) Self {

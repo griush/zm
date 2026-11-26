@@ -48,7 +48,7 @@ fn expectSameRotation(expected: anytype, actual: @TypeOf(expected), tol: f64) !v
 fn upper3x3(m: zm.Mat4) zm.Mat3 {
     var out: zm.Mat3 = undefined;
     for (0..3) |i| {
-        for (0..3) |j| out.data[i][j] = m.data[i][j];
+        for (0..3) |j| out.data[j][i] = m.data[j][i];
     }
     return out;
 }
@@ -240,6 +240,24 @@ test "Mat rows/cols" {
     try testing.expectEqual(4, zm.Mat4.rows());
 }
 
+test "Mat storage is column-major" {
+    const m = zm.Mat(2, 3, f64).fromRows(.{ .{ 1, 2, 3 }, .{ 4, 5, 6 } });
+    // data[col][row]
+    try testing.expectEqual([3][2]f64{ .{ 1, 4 }, .{ 2, 5 }, .{ 3, 6 } }, m.data);
+    try testing.expectEqual(m, zm.Mat(2, 3, f64).fromCols(.{ .{ 1, 4 }, .{ 2, 5 }, .{ 3, 6 } }));
+    try testing.expectEqual(@as(f64, 2), m.at(0, 1));
+    try testing.expectEqual(@as(f64, 4), m.at(1, 0));
+
+    var n = m;
+    n.set(1, 2, 60);
+    try testing.expectEqual(@as(f64, 60), n.at(1, 2));
+    try testing.expectEqual(@as(f64, 60), n.data[2][1]);
+
+    // translation is the contiguous last column, ready for GPU upload
+    const t = zm.Mat4f.translation(1, 2, 3);
+    try testing.expectEqual([4]f32{ 1, 2, 3, 1 }, t.data[3]);
+}
+
 test "Mat zero/diagonal/identity" {
     const z = zm.Mat(2, 3, f64).zero();
     for (z.data) |row| for (row) |v| try testing.expectEqual(@as(f64, 0), v);
@@ -247,19 +265,19 @@ test "Mat zero/diagonal/identity" {
     const d = zm.Mat3f.diagonal(3);
     for (0..3) |i| {
         for (0..3) |j| {
-            try testing.expectEqual(@as(f32, if (i == j) 3 else 0), d.data[i][j]);
+            try testing.expectEqual(@as(f32, if (i == j) 3 else 0), d.data[j][i]);
         }
     }
     try expectMatApprox(zm.Mat4.diagonal(1), zm.Mat4.identity(), 0);
 }
 
 test "Mat add/sub/scale and their assign variants" {
-    const a = zm.Mat2{ .data = .{ .{ 1, 2 }, .{ 3, 4 } } };
-    const b = zm.Mat2{ .data = .{ .{ 10, 20 }, .{ 30, 40 } } };
+    const a = zm.Mat2.fromRows(.{ .{ 1, 2 }, .{ 3, 4 } });
+    const b = zm.Mat2.fromRows(.{ .{ 10, 20 }, .{ 30, 40 } });
 
-    try expectMatApprox(zm.Mat2{ .data = .{ .{ 11, 22 }, .{ 33, 44 } } }, a.add(b), 0);
-    try expectMatApprox(zm.Mat2{ .data = .{ .{ 9, 18 }, .{ 27, 36 } } }, b.sub(a), 0);
-    try expectMatApprox(zm.Mat2{ .data = .{ .{ -2, -4 }, .{ -6, -8 } } }, a.scale(-2), 0);
+    try expectMatApprox(zm.Mat2.fromRows(.{ .{ 11, 22 }, .{ 33, 44 } }), a.add(b), 0);
+    try expectMatApprox(zm.Mat2.fromRows(.{ .{ 9, 18 }, .{ 27, 36 } }), b.sub(a), 0);
+    try expectMatApprox(zm.Mat2.fromRows(.{ .{ -2, -4 }, .{ -6, -8 } }), a.scale(-2), 0);
 
     var c = a;
     c.addAssign(b);
@@ -273,23 +291,23 @@ test "Mat add/sub/scale and their assign variants" {
 }
 
 test "Mat.transpose of a non-square matrix" {
-    const a = zm.Mat(2, 3, f32){ .data = .{ .{ 1, 2, 3 }, .{ 4, 5, 6 } } };
+    const a = zm.Mat(2, 3, f32).fromRows(.{ .{ 1, 2, 3 }, .{ 4, 5, 6 } });
     const t = a.transpose();
     try testing.expect(@TypeOf(t) == zm.Mat(3, 2, f32));
-    try expectMatApprox(zm.Mat(3, 2, f32){ .data = .{ .{ 1, 4 }, .{ 2, 5 }, .{ 3, 6 } } }, t, 0);
+    try expectMatApprox(zm.Mat(3, 2, f32).fromRows(.{ .{ 1, 4 }, .{ 2, 5 }, .{ 3, 6 } }), t, 0);
     // transpose is an involution
     try expectMatApprox(a, t.transpose(), 0);
 }
 
 test "Mat.mul of non-square matrices" {
-    const a = zm.Mat(2, 3, f64){ .data = .{ .{ 1, 2, 3 }, .{ 4, 5, 6 } } };
-    const b = zm.Mat(3, 2, f64){ .data = .{ .{ 7, 8 }, .{ 9, 10 }, .{ 11, 12 } } };
+    const a = zm.Mat(2, 3, f64).fromRows(.{ .{ 1, 2, 3 }, .{ 4, 5, 6 } });
+    const b = zm.Mat(3, 2, f64).fromRows(.{ .{ 7, 8 }, .{ 9, 10 }, .{ 11, 12 } });
     const ab = a.mul(b);
     try testing.expect(@TypeOf(ab) == zm.Mat2);
-    try expectMatApprox(zm.Mat2{ .data = .{ .{ 58, 64 }, .{ 139, 154 } } }, ab, tol64);
+    try expectMatApprox(zm.Mat2.fromRows(.{ .{ 58, 64 }, .{ 139, 154 } }), ab, tol64);
     const ba = b.mul(a);
     try testing.expect(@TypeOf(ba) == zm.Mat3);
-    try expectMatApprox(zm.Mat3{ .data = .{ .{ 39, 54, 69 }, .{ 49, 68, 87 }, .{ 59, 82, 105 } } }, ba, tol64);
+    try expectMatApprox(zm.Mat3.fromRows(.{ .{ 39, 54, 69 }, .{ 49, 68, 87 }, .{ 59, 82, 105 } }), ba, tol64);
     // identity is neutral
     try expectMatApprox(a, zm.Mat2.identity().mul(a), 0);
     try expectMatApprox(a, a.mul(zm.Mat3.identity()), 0);
@@ -298,7 +316,7 @@ test "Mat.mul of non-square matrices" {
 }
 
 test "Mat.mulVec" {
-    const m = zm.Mat(2, 3, f32){ .data = .{ .{ 1, 0, 2 }, .{ -1, 3, 1 } } };
+    const m = zm.Mat(2, 3, f32).fromRows(.{ .{ 1, 0, 2 }, .{ -1, 3, 1 } });
     const v = zm.Vec3f{ .data = .{ 3, 2, 1 } };
     const r = m.mulVec(v);
     try testing.expect(@TypeOf(r) == zm.Vec2f);
@@ -306,7 +324,7 @@ test "Mat.mulVec" {
 }
 
 test "Mat.trace" {
-    const m = zm.Mat3{ .data = .{ .{ 1, 9, 9 }, .{ 9, 2, 9 }, .{ 9, 9, 3 } } };
+    const m = zm.Mat3.fromRows(.{ .{ 1, 9, 9 }, .{ 9, 2, 9 }, .{ 9, 9, 3 } });
     try testing.expectEqual(@as(f64, 6), m.trace());
     try testing.expectEqual(@as(f32, 4), zm.Mat4f.identity().trace());
 }
@@ -316,55 +334,55 @@ test "Mat.trace" {
 // ---------------------------------------------------------------------------
 
 test "Mat.determinant for sizes 1 through 5" {
-    try testing.expectEqual(@as(f64, -3), (zm.Mat(1, 1, f64){ .data = .{.{-3}} }).determinant());
-    try testing.expectApproxEqAbs(@as(f64, 10), (zm.Mat2{ .data = .{ .{ 4, 7 }, .{ 2, 6 } } }).determinant(), tol64);
-    try testing.expectApproxEqAbs(@as(f64, -306), (zm.Mat3{ .data = .{ .{ 6, 1, 1 }, .{ 4, -2, 5 }, .{ 2, 8, 7 } } }).determinant(), tol64);
-    const m4 = zm.Mat4{ .data = .{ .{ 2, 0, 1, 3 }, .{ 1, 3, 0, 2 }, .{ 0, 1, 4, 1 }, .{ 1, 2, 1, 5 } } };
+    try testing.expectEqual(@as(f64, -3), (zm.Mat(1, 1, f64).fromRows(.{.{-3}})).determinant());
+    try testing.expectApproxEqAbs(@as(f64, 10), (zm.Mat2.fromRows(.{ .{ 4, 7 }, .{ 2, 6 } })).determinant(), tol64);
+    try testing.expectApproxEqAbs(@as(f64, -306), (zm.Mat3.fromRows(.{ .{ 6, 1, 1 }, .{ 4, -2, 5 }, .{ 2, 8, 7 } })).determinant(), tol64);
+    const m4 = zm.Mat4.fromRows(.{ .{ 2, 0, 1, 3 }, .{ 1, 3, 0, 2 }, .{ 0, 1, 4, 1 }, .{ 1, 2, 1, 5 } });
     try testing.expectApproxEqAbs(@as(f64, 75), m4.determinant(), 1e-9);
     // det of a triangular matrix is the product of its diagonal
-    const m5 = zm.Mat(5, 5, f64){ .data = .{
+    const m5 = zm.Mat(5, 5, f64).fromRows(.{
         .{ 2, 1, 7, 3, 1 },
         .{ 0, 3, 2, 1, 4 },
         .{ 0, 0, -1, 5, 2 },
         .{ 0, 0, 0, 4, 6 },
         .{ 0, 0, 0, 0, 0.5 },
-    } };
+    });
     try testing.expectApproxEqAbs(@as(f64, -12), m5.determinant(), 1e-9);
     // det(AB) = det(A) det(B)
-    const a = zm.Mat3{ .data = .{ .{ 1, 2, 0 }, .{ 0, 1, 3 }, .{ 4, 0, 1 } } };
-    const b = zm.Mat3{ .data = .{ .{ 2, 0, 1 }, .{ 1, 1, 0 }, .{ 0, 3, 1 } } };
+    const a = zm.Mat3.fromRows(.{ .{ 1, 2, 0 }, .{ 0, 1, 3 }, .{ 4, 0, 1 } });
+    const b = zm.Mat3.fromRows(.{ .{ 2, 0, 1 }, .{ 1, 1, 0 }, .{ 0, 3, 1 } });
     try testing.expectApproxEqAbs(a.determinant() * b.determinant(), a.mul(b).determinant(), 1e-9);
 }
 
 test "Mat.minor removes the given row and column" {
-    const m = zm.Mat3{ .data = .{ .{ 1, 2, 3 }, .{ 4, 5, 6 }, .{ 7, 8, 9 } } };
-    try expectMatApprox(zm.Mat2{ .data = .{ .{ 5, 6 }, .{ 8, 9 } } }, m.minor(0, 0), 0);
-    try expectMatApprox(zm.Mat2{ .data = .{ .{ 1, 3 }, .{ 7, 9 } } }, m.minor(1, 1), 0);
-    try expectMatApprox(zm.Mat2{ .data = .{ .{ 1, 2 }, .{ 4, 5 } } }, m.minor(2, 2), 0);
-    try expectMatApprox(zm.Mat2{ .data = .{ .{ 2, 3 }, .{ 5, 6 } } }, m.minor(2, 0), 0);
+    const m = zm.Mat3.fromRows(.{ .{ 1, 2, 3 }, .{ 4, 5, 6 }, .{ 7, 8, 9 } });
+    try expectMatApprox(zm.Mat2.fromRows(.{ .{ 5, 6 }, .{ 8, 9 } }), m.minor(0, 0), 0);
+    try expectMatApprox(zm.Mat2.fromRows(.{ .{ 1, 3 }, .{ 7, 9 } }), m.minor(1, 1), 0);
+    try expectMatApprox(zm.Mat2.fromRows(.{ .{ 1, 2 }, .{ 4, 5 } }), m.minor(2, 2), 0);
+    try expectMatApprox(zm.Mat2.fromRows(.{ .{ 2, 3 }, .{ 5, 6 } }), m.minor(2, 0), 0);
 }
 
 test "Mat.inverse 2x2, 3x3, 4x4" {
-    const m2 = zm.Mat2{ .data = .{ .{ 4, 7 }, .{ 2, 6 } } };
-    try expectMatApprox(zm.Mat2{ .data = .{ .{ 0.6, -0.7 }, .{ -0.2, 0.4 } } }, try m2.inverse(), tol64);
+    const m2 = zm.Mat2.fromRows(.{ .{ 4, 7 }, .{ 2, 6 } });
+    try expectMatApprox(zm.Mat2.fromRows(.{ .{ 0.6, -0.7 }, .{ -0.2, 0.4 } }), try m2.inverse(), tol64);
 
-    const m3 = zm.Mat3{ .data = .{ .{ 6, 1, 1 }, .{ 4, -2, 5 }, .{ 2, 8, 7 } } };
+    const m3 = zm.Mat3.fromRows(.{ .{ 6, 1, 1 }, .{ 4, -2, 5 }, .{ 2, 8, 7 } });
     try expectMatApprox(zm.Mat3.identity(), m3.mul(try m3.inverse()), 1e-12);
 
-    const m4 = zm.Mat4f{ .data = .{ .{ 2, 0, 1, 3 }, .{ 1, 3, 0, 2 }, .{ 0, 1, 4, 1 }, .{ 1, 2, 1, 5 } } };
+    const m4 = zm.Mat4f.fromRows(.{ .{ 2, 0, 1, 3 }, .{ 1, 3, 0, 2 }, .{ 0, 1, 4, 1 }, .{ 1, 2, 1, 5 } });
     const inv4 = try m4.inverse();
     try expectMatApprox(zm.Mat4f.identity(), m4.mul(inv4), tol32);
     try expectMatApprox(zm.Mat4f.identity(), inv4.mul(m4), tol32);
 }
 
 test "Mat.inverse of a singular matrix returns error.singular" {
-    const s = zm.Mat3{ .data = .{ .{ 1, 2, 3 }, .{ 2, 4, 6 }, .{ 7, 8, 9 } } };
+    const s = zm.Mat3.fromRows(.{ .{ 1, 2, 3 }, .{ 2, 4, 6 }, .{ 7, 8, 9 } });
     try testing.expectError(error.singular, s.inverse());
     try testing.expectError(error.singular, zm.Mat4f.zero().inverse());
 }
 
 test "Mat.fastInverse matches the generic inverse" {
-    const m = zm.Mat4{ .data = .{ .{ 2, 0, 1, 3 }, .{ 1, 3, 0, 2 }, .{ 0, 1, 4, 1 }, .{ 1, 2, 1, 5 } } };
+    const m = zm.Mat4.fromRows(.{ .{ 2, 0, 1, 3 }, .{ 1, 3, 0, 2 }, .{ 0, 1, 4, 1 }, .{ 1, 2, 1, 5 } });
     try expectMatApprox(try m.inverse(), m.fastInverse(), 1e-12);
 
     // typical affine model matrix
@@ -703,9 +721,9 @@ test "rotation matches the GLM / DirectXMath elemental rotation matrices" {
     const t = 0.7;
     const c = @cos(t);
     const s = @sin(t);
-    try expectMatApprox(zm.Mat3{ .data = .{ .{ 1, 0, 0 }, .{ 0, c, -s }, .{ 0, s, c } } }, zm.Mat3.rotation(x_axis, t), tol64);
-    try expectMatApprox(zm.Mat3{ .data = .{ .{ c, 0, s }, .{ 0, 1, 0 }, .{ -s, 0, c } } }, zm.Mat3.rotation(y_axis, t), tol64);
-    try expectMatApprox(zm.Mat3{ .data = .{ .{ c, -s, 0 }, .{ s, c, 0 }, .{ 0, 0, 1 } } }, zm.Mat3.rotation(z_axis, t), tol64);
+    try expectMatApprox(zm.Mat3.fromRows(.{ .{ 1, 0, 0 }, .{ 0, c, -s }, .{ 0, s, c } }), zm.Mat3.rotation(x_axis, t), tol64);
+    try expectMatApprox(zm.Mat3.fromRows(.{ .{ c, 0, s }, .{ 0, 1, 0 }, .{ -s, 0, c } }), zm.Mat3.rotation(y_axis, t), tol64);
+    try expectMatApprox(zm.Mat3.fromRows(.{ .{ c, -s, 0 }, .{ s, c, 0 }, .{ 0, 0, 1 } }), zm.Mat3.rotation(z_axis, t), tol64);
 }
 
 test "Mat3.rotation equals the upper 3x3 of Mat4.rotation" {
@@ -714,7 +732,7 @@ test "Mat3.rotation equals the upper 3x3 of Mat4.rotation" {
     try expectMatApprox(upper3x3(m4), zm.Mat3.rotation(axis, -2.2), 0);
     // the 4x4 version has no translation and a unit w
     try expectVecApprox(zm.Vec4{ .data = .{ 0, 0, 0, 1 } }, .{ .data = m4.data[3] }, 0);
-    try testing.expectEqual(@as(f64, 0), m4.data[0][3]);
+    try testing.expectEqual(@as(f64, 0), m4.data[3][0]);
 }
 
 test "rotation by -angle is the inverse (transpose)" {
@@ -791,36 +809,36 @@ test "perspective matches GLM and DirectXMath reference matrices" {
     const w = h / aspect;
 
     // GLM perspectiveRH_NO (OpenGL default)
-    try expectMatApprox(zm.Mat4{ .data = .{
+    try expectMatApprox(zm.Mat4.fromRows(.{
         .{ w, 0, 0, 0 },
         .{ 0, h, 0, 0 },
         .{ 0, 0, -(f + n) / (f - n), -2 * f * n / (f - n) },
         .{ 0, 0, -1, 0 },
-    } }, zm.Mat4.perspectiveRH(fov, aspect, n, f, .minus_one_to_one), 1e-12);
+    }), zm.Mat4.perspectiveRH(fov, aspect, n, f, .minus_one_to_one), 1e-12);
 
     // GLM perspectiveRH_ZO == DirectXMath XMMatrixPerspectiveFovRH (transposed)
-    try expectMatApprox(zm.Mat4{ .data = .{
+    try expectMatApprox(zm.Mat4.fromRows(.{
         .{ w, 0, 0, 0 },
         .{ 0, h, 0, 0 },
         .{ 0, 0, f / (n - f), n * f / (n - f) },
         .{ 0, 0, -1, 0 },
-    } }, zm.Mat4.perspectiveRH(fov, aspect, n, f, .zero_to_one), 1e-12);
+    }), zm.Mat4.perspectiveRH(fov, aspect, n, f, .zero_to_one), 1e-12);
 
     // GLM perspectiveLH_ZO == DirectXMath XMMatrixPerspectiveFovLH (transposed)
-    try expectMatApprox(zm.Mat4{ .data = .{
+    try expectMatApprox(zm.Mat4.fromRows(.{
         .{ w, 0, 0, 0 },
         .{ 0, h, 0, 0 },
         .{ 0, 0, f / (f - n), -n * f / (f - n) },
         .{ 0, 0, 1, 0 },
-    } }, zm.Mat4.perspectiveLH(fov, aspect, n, f, .zero_to_one), 1e-12);
+    }), zm.Mat4.perspectiveLH(fov, aspect, n, f, .zero_to_one), 1e-12);
 
     // GLM perspectiveLH_NO
-    try expectMatApprox(zm.Mat4{ .data = .{
+    try expectMatApprox(zm.Mat4.fromRows(.{
         .{ w, 0, 0, 0 },
         .{ 0, h, 0, 0 },
         .{ 0, 0, (f + n) / (f - n), -2 * f * n / (f - n) },
         .{ 0, 0, 1, 0 },
-    } }, zm.Mat4.perspectiveLH(fov, aspect, n, f, .minus_one_to_one), 1e-12);
+    }), zm.Mat4.perspectiveLH(fov, aspect, n, f, .minus_one_to_one), 1e-12);
 
     // reversed-Z is zero_to_one with near and far swapped
     try expectMatApprox(zm.Mat4.perspectiveRH(fov, aspect, f, n, .zero_to_one), zm.Mat4.perspectiveRH(fov, aspect, n, f, .one_to_zero), 1e-12);
@@ -832,7 +850,7 @@ test "perspective with an infinite far plane" {
     // GLM infinitePerspectiveRH (OpenGL depth)
     const gl = zm.Mat4.perspectiveRH(1.0, 1.0, n, inf, .minus_one_to_one);
     try testing.expectEqual(@as(f64, -1), gl.data[2][2]);
-    try testing.expectApproxEqAbs(@as(f64, -2 * n), gl.data[2][3], tol64);
+    try testing.expectApproxEqAbs(@as(f64, -2 * n), gl.data[3][2], tol64);
     // matches the limit of a very distant far plane
     try expectMatApprox(zm.Mat4.perspectiveRH(1.0, 1.0, n, 1e12, .zero_to_one), zm.Mat4.perspectiveRH(1.0, 1.0, n, inf, .zero_to_one), 1e-9);
     try expectMatApprox(zm.Mat4.perspectiveLH(1.0, 1.0, n, 1e12, .minus_one_to_one), zm.Mat4.perspectiveLH(1.0, 1.0, n, inf, .minus_one_to_one), 1e-9);
@@ -868,26 +886,26 @@ test "orthographic matches GLM and DirectXMath reference matrices" {
     const n: f64 = 1.0;
     const f: f64 = 20.0;
     // GLM orthoRH_NO (OpenGL default)
-    try expectMatApprox(zm.Mat4{ .data = .{
+    try expectMatApprox(zm.Mat4.fromRows(.{
         .{ 2 / (r - l), 0, 0, -(r + l) / (r - l) },
         .{ 0, 2 / (t - b), 0, -(t + b) / (t - b) },
         .{ 0, 0, -2 / (f - n), -(f + n) / (f - n) },
         .{ 0, 0, 0, 1 },
-    } }, zm.Mat4.orthographicRH(l, r, b, t, n, f, .minus_one_to_one), 1e-12);
+    }), zm.Mat4.orthographicRH(l, r, b, t, n, f, .minus_one_to_one), 1e-12);
     // DirectXMath XMMatrixOrthographicOffCenterLH (transposed) == GLM orthoLH_ZO
-    try expectMatApprox(zm.Mat4{ .data = .{
+    try expectMatApprox(zm.Mat4.fromRows(.{
         .{ 2 / (r - l), 0, 0, -(r + l) / (r - l) },
         .{ 0, 2 / (t - b), 0, -(t + b) / (t - b) },
         .{ 0, 0, 1 / (f - n), -n / (f - n) },
         .{ 0, 0, 0, 1 },
-    } }, zm.Mat4.orthographicLH(l, r, b, t, n, f, .zero_to_one), 1e-12);
+    }), zm.Mat4.orthographicLH(l, r, b, t, n, f, .zero_to_one), 1e-12);
     // DirectXMath XMMatrixOrthographicOffCenterRH (transposed) == GLM orthoRH_ZO
-    try expectMatApprox(zm.Mat4{ .data = .{
+    try expectMatApprox(zm.Mat4.fromRows(.{
         .{ 2 / (r - l), 0, 0, -(r + l) / (r - l) },
         .{ 0, 2 / (t - b), 0, -(t + b) / (t - b) },
         .{ 0, 0, 1 / (n - f), n / (n - f) },
         .{ 0, 0, 0, 1 },
-    } }, zm.Mat4.orthographicRH(l, r, b, t, n, f, .zero_to_one), 1e-12);
+    }), zm.Mat4.orthographicRH(l, r, b, t, n, f, .zero_to_one), 1e-12);
 }
 
 // ---------------------------------------------------------------------------
@@ -989,13 +1007,13 @@ test "Quaternion memory layout is x, y, z, w" {
 
 test "Vec.neg and Mat.neg" {
     try expectVecApprox(zm.Vec3{ .data = .{ -1, 2, -3 } }, (zm.Vec3{ .data = .{ 1, -2, 3 } }).neg(), 0);
-    const m = zm.Mat2f{ .data = .{ .{ 1, -2 }, .{ 0, 4 } } };
-    try expectMatApprox(zm.Mat2f{ .data = .{ .{ -1, 2 }, .{ 0, -4 } } }, m.neg(), 0);
+    const m = zm.Mat2f.fromRows(.{ .{ 1, -2 }, .{ 0, 4 } });
+    try expectMatApprox(zm.Mat2f.fromRows(.{ .{ -1, 2 }, .{ 0, -4 } }), m.neg(), 0);
 }
 
 test "Mat.mulAssign equals mul" {
-    const a = zm.Mat3{ .data = .{ .{ 1, 2, 0 }, .{ 0, 1, 3 }, .{ 4, 0, 1 } } };
-    const b = zm.Mat3{ .data = .{ .{ 2, 0, 1 }, .{ 1, 1, 0 }, .{ 0, 3, 1 } } };
+    const a = zm.Mat3.fromRows(.{ .{ 1, 2, 0 }, .{ 0, 1, 3 }, .{ 4, 0, 1 } });
+    const b = zm.Mat3.fromRows(.{ .{ 2, 0, 1 }, .{ 1, 1, 0 }, .{ 0, 3, 1 } });
     var c = a;
     c.mulAssign(b);
     try expectMatApprox(a.mul(b), c, 0);
@@ -1162,8 +1180,8 @@ test "fromMat4 rotation about Z matches axis-angle" {
     // Rotation 90deg about Z
     var r = zm.Mat(4, 4, f64).identity();
     r.data[0][0] = 0.0;
-    r.data[0][1] = -1.0;
-    r.data[1][0] = 1.0;
+    r.data[1][0] = -1.0;
+    r.data[0][1] = 1.0;
     r.data[1][1] = 0.0;
 
     const q_mat = zm.Quaternion(f64).fromMat4(r);
@@ -1186,7 +1204,7 @@ test "rotation angle 0 returns identity" {
 
     for (0..4) |i| {
         for (0..4) |j| {
-            try expectApproxEqAbs(ident.data[i][j], rot.data[i][j], float_tolerance);
+            try expectApproxEqAbs(ident.data[j][i], rot.data[j][i], float_tolerance);
         }
     }
 }
@@ -1198,8 +1216,8 @@ test "rotation 90deg about Z matches expected matrix" {
     const rot = zm.Mat(4, 4, f64).rotation(axis, pi / 2.0);
 
     try expectApproxEqAbs(rot.data[0][0], 0.0, float_tolerance);
-    try expectApproxEqAbs(rot.data[0][1], -1.0, float_tolerance);
-    try expectApproxEqAbs(rot.data[1][0], 1.0, float_tolerance);
+    try expectApproxEqAbs(rot.data[1][0], -1.0, float_tolerance);
+    try expectApproxEqAbs(rot.data[0][1], 1.0, float_tolerance);
     try expectApproxEqAbs(rot.data[1][1], 0.0, float_tolerance);
     try expectApproxEqAbs(rot.data[2][2], 1.0, float_tolerance);
 }
@@ -1249,27 +1267,27 @@ test "Ray.at handles negative t (extends backwards)" {
 test "Matrix3 multiplication" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
-    const mat_a = zm.Mat(3, 3, f32){ .data = .{
+    const mat_a = zm.Mat(3, 3, f32).fromRows(.{
         .{ 1.0, 2.0, 3.0 },
         .{ 4.0, 5.0, 6.0 },
         .{ 7.0, 8.0, 9.0 },
-    } };
-    const mat_b = zm.Mat(3, 3, f32){ .data = .{
+    });
+    const mat_b = zm.Mat(3, 3, f32).fromRows(.{
         .{ 9.0, 8.0, 7.0 },
         .{ 6.0, 5.0, 4.0 },
         .{ 3.0, 2.0, 1.0 },
-    } };
+    });
 
     const result = mat_a.mul(mat_b);
-    const expected = zm.Mat(3, 3, f32){ .data = .{
+    const expected = zm.Mat(3, 3, f32).fromRows(.{
         .{ 30.0, 24.0, 18.0 },
         .{ 84.0, 69.0, 54.0 },
         .{ 138.0, 114.0, 90.0 },
-    } };
+    });
 
     for (0..@TypeOf(expected).rows()) |i| {
         for (0..@TypeOf(expected).cols()) |j| {
-            try expectApproxEqAbs(expected.data[i][j], result.data[i][j], float_tolerance);
+            try expectApproxEqAbs(expected.data[j][i], result.data[j][i], float_tolerance);
         }
     }
 }
@@ -1277,30 +1295,30 @@ test "Matrix3 multiplication" {
 test "Matrix4 multiplication" {
     const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
-    const mat_a = zm.Mat(4, 4, f32){ .data = .{
+    const mat_a = zm.Mat(4, 4, f32).fromRows(.{
         .{ 1.0, 2.0, 3.0, 4.0 },
         .{ 5.0, 6.0, 7.0, 8.0 },
         .{ 9.0, 10.0, 11.0, 12.0 },
         .{ 13.0, 14.0, 15.0, 16.0 },
-    } };
-    const mat_b = zm.Mat(4, 4, f32){ .data = .{
+    });
+    const mat_b = zm.Mat(4, 4, f32).fromRows(.{
         .{ 16.0, 15.0, 14.0, 13.0 },
         .{ 12.0, 11.0, 10.0, 9.0 },
         .{ 8.0, 7.0, 6.0, 5.0 },
         .{ 4.0, 3.0, 2.0, 1.0 },
-    } };
+    });
 
     const result = mat_a.mul(mat_b);
-    const expected = zm.Mat(4, 4, f32){ .data = .{
+    const expected = zm.Mat(4, 4, f32).fromRows(.{
         .{ 80.0, 70.0, 60.0, 50.0 },
         .{ 240.0, 214.0, 188.0, 162.0 },
         .{ 400.0, 358.0, 316.0, 274.0 },
         .{ 560.0, 502.0, 444.0, 386.0 },
-    } };
+    });
 
     for (0..@TypeOf(expected).rows()) |i| {
         for (0..@TypeOf(expected).cols()) |j| {
-            try expectApproxEqAbs(expected.data[i][j], result.data[i][j], float_tolerance);
+            try expectApproxEqAbs(expected.data[j][i], result.data[j][i], float_tolerance);
         }
     }
 }

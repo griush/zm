@@ -17,11 +17,11 @@ fn printVec(name: []const u8, v: anytype) void {
 
 fn printMat(name: []const u8, m: anytype) void {
     print("  {s} =\n", .{name});
-    for (m.data) |row| {
+    for (0..@TypeOf(m).rows()) |i| {
         print("    [", .{});
-        for (row, 0..) |x, j| {
+        for (0..@TypeOf(m).cols()) |j| {
             if (j != 0) print(", ", .{});
-            print("{d:>8.4}", .{x});
+            print("{d:>8.4}", .{m.at(i, j)});
         }
         print(" ]\n", .{});
     }
@@ -76,11 +76,11 @@ pub fn main() !void {
 
     // -----------------------------------------------------------------------
     print("\n[matrices]\n", .{});
-    const a = zm.Mat3{ .data = .{
+    const a = zm.Mat3.fromRows(.{
         .{ 4, -2, 1 },
         .{ -2, 4, -2 },
         .{ 1, -2, 4 },
-    } };
+    });
     printMat("A", a);
     print("  det(A) = {d:.4}, trace(A) = {d:.4}\n", .{ a.determinant(), a.trace() });
 
@@ -91,11 +91,11 @@ pub fn main() !void {
     printVec("solution of A x = (11, -16, 17)", x);
     printVec("check A x", a.mulVec(x));
 
-    const singular = zm.Mat2{ .data = .{ .{ 1, 2 }, .{ 2, 4 } } };
+    const singular = zm.Mat2.fromRows(.{ .{ 1, 2 }, .{ 2, 4 } });
     if (singular.inverse()) |_| {} else |err| print("  inverse of a singular matrix -> error.{s}\n", .{@errorName(err)});
 
     // non-square matrices
-    const m23 = zm.Mat(2, 3, f64){ .data = .{ .{ 1, 2, 3 }, .{ 4, 5, 6 } } };
+    const m23 = zm.Mat(2, 3, f64).fromRows(.{ .{ 1, 2, 3 }, .{ 4, 5, 6 } });
     printMat("M (2x3) * M^T", m23.mul(m23.transpose()));
 
     // 3D transforms: model = T * R * S

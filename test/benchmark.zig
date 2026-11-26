@@ -32,6 +32,7 @@ fn Pool(comptime T: type) type {
         vec4: [pool_size]zm.Vec(4, T),
         mat3: [pool_size]zm.Mat(3, 3, T),
         mat4: [pool_size]zm.Mat(4, 4, T),
+        mat16: [pool_size]zm.Mat(16, 16, T),
         quat: [pool_size]zm.Quaternion(T),
         scalar: [pool_size]T,
         aabb: [pool_size]zm.AABB(3, T),
@@ -45,13 +46,18 @@ fn Pool(comptime T: type) type {
                 self.unit3[i] = self.vec3[i].normalize();
                 inline for (0..4) |k| self.vec4[i].data[k] = num(rand);
                 inline for (0..3) |r| inline for (0..3) |c| {
-                    self.mat3[i].data[r][c] = num(rand);
+                    self.mat3[i].data[c][r] = num(rand);
                 };
                 inline for (0..4) |r| inline for (0..4) |c| {
-                    self.mat4[i].data[r][c] = num(rand);
+                    self.mat4[i].data[c][r] = num(rand);
                 };
                 // make the 4x4 matrices diagonally dominant so they are invertible
                 inline for (0..4) |d| self.mat4[i].data[d][d] += 8;
+
+                inline for (0..16) |r| inline for (0..16) |c| {
+                    self.mat16[i].data[c][r] = num(rand);
+                };
+
                 self.quat[i] = zm.Quaternion(T).init(num(rand), num(rand), num(rand), num(rand)).normalize();
                 self.scalar[i] = rand.float(T);
                 const lo = zm.Vec(3, T){ .data = .{ num(rand), num(rand), num(rand) } };
@@ -99,6 +105,7 @@ fn Ops(comptime T: type) type {
     const P = Pool(T);
     const V3 = zm.Vec(3, T);
     const M4 = zm.Mat(4, 4, T);
+    const M16 = zm.Mat(16, 16, T);
     const Q = zm.Quaternion(T);
     const nxt = struct {
         inline fn j(i: usize) usize {
@@ -180,6 +187,12 @@ fn Ops(comptime T: type) type {
                 .mul(M4.fromQuaternion(p.quat[i]))
                 .mul(M4.scalingVec3(p.vec3[nxt(i)]));
         }
+        fn mat16Multiply(p: *const P, i: usize) M16 {
+            return p.mat16[i].mul(p.mat16[nxt(i)]);
+        }
+        fn mat16Transpose(p: *const P, i: usize) M16 {
+            return p.mat16[i].transpose();
+        }
 
         // quaternions
         fn quatMultiply(p: *const P, i: usize) Q {
@@ -248,6 +261,8 @@ const sections = .{
         .{ "Mat4.lookAtRH", "mat4LookAtRH" },
         .{ "Mat4.perspectiveRH", "mat4PerspectiveRH" },
         .{ "Mat4 T*R*S model matrix", "mat4Trs" },
+        .{ "Mat16.mul", "mat16Multiply" },
+        .{ "Mat16.transpose", "mat16Transpose" },
     } },
     .{ "quaternions", .{
         .{ "Quaternion.mul", "quatMultiply" },
