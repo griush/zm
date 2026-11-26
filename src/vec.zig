@@ -122,7 +122,8 @@ pub fn Vec(n: comptime_int, comptime T: type) type {
         pub fn angle(a: Self, b: Self) T {
             const d = a.dot(b);
             const mag = a.len() * b.len();
-            return math.acos(d / mag);
+            // clamp to guard against rounding pushing |cos| slightly above 1 (NaN)
+            return math.acos(math.clamp(d / mag, -1, 1));
         }
 
         /// Extrapolates if `t` is outside of 0..1 range

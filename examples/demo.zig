@@ -1,37 +1,177 @@
+//! zm demo: a tour of the library. Run with `zig build demo`.
+
 const std = @import("std");
 const zm = @import("zm");
 
+const print = std.debug.print;
+const pi = std.math.pi;
+
+fn printVec(name: []const u8, v: anytype) void {
+    print("  {s} = (", .{name});
+    for (v.data, 0..) |x, i| {
+        if (i != 0) print(", ", .{});
+        print("{d:.4}", .{x});
+    }
+    print(")\n", .{});
+}
+
+fn printMat(name: []const u8, m: anytype) void {
+    print("  {s} =\n", .{name});
+    for (m.data) |row| {
+        print("    [", .{});
+        for (row, 0..) |x, j| {
+            if (j != 0) print(", ", .{});
+            print("{d:>8.4}", .{x});
+        }
+        print(" ]\n", .{});
+    }
+}
+
+fn printQuat(name: []const u8, q: anytype) void {
+    print("  {s} = (w: {d:.4}, x: {d:.4}, y: {d:.4}, z: {d:.4})\n", .{ name, q.w, q.x, q.y, q.z });
+}
+
+/// Applies a 4x4 transform to a 3D point (w = 1) with perspective divide.
+fn transformPoint(m: zm.Mat4, p: zm.Vec3) zm.Vec3 {
+    const h = m.multiplyVec(.{ .data = .{ p.data[0], p.data[1], p.data[2], 1 } });
+    return .{ .data = .{ h.data[0] / h.data[3], h.data[1] / h.data[3], h.data[2] / h.data[3] } };
+}
+
 pub fn main() !void {
-    std.debug.print("zm demo\n\n", .{});
+    print("zm demo\n", .{});
 
-    std.debug.print("easing and animations\n", .{});
-    var val: f32 = zm.ease(0, 100, 0.25, zm.EaseType.ease_in_out);
-    std.debug.print("  ease_in_out: 0 -> 100 at 25% = {d}\n", .{val});
-    val = zm.ease(0, 100, 0.50, zm.EaseType.ease_in_out);
-    std.debug.print("  ease_in_out: 0 -> 100 at 50% = {d}\n", .{val});
-    val = zm.ease(0, 100, 0.75, zm.EaseType.ease_in_out);
-    std.debug.print("  ease_in_out: 0 -> 100 at 75% = {d}\n", .{val});
+    // -----------------------------------------------------------------------
+    print("\n[easing and animations]\n", .{});
+    inline for (.{ zm.EaseType.linear, .ease_in, .ease_out, .ease_in_out }) |e| {
+        print("  {s:<12}", .{@tagName(e)});
+        for ([_]f32{ 0, 0.25, 0.5, 0.75, 1 }) |t| {
+            const v: f32 = zm.ease(@as(f32, 0), @as(f32, 100), t, e);
+            print(" {d:>6.2}", .{v});
+        }
+        print("\n", .{});
+    }
+    print("  sigmoid(-2, 0, 2) = {d:.4}, {d:.4}, {d:.4}\n", .{ zm.sigmoid(@as(f64, -2)), zm.sigmoid(@as(f64, 0)), zm.sigmoid(@as(f64, 2)) });
 
-    std.debug.print("vectors\n", .{});
-    const v1 = zm.Vec(3, f32){ .data = .{ 1.0, 1.0, 0.0 } };
-    std.debug.print("  v1 = ({d},{d},{d})\n", .{v1.data[0], v1.data[1], v1.data[2]});
-    std.debug.print("  v1.len() = {d}\n", .{v1.len()});
-    const v1_norm = v1.norm();
-    std.debug.print("  v1.norm = ({d},{d},{d})\n", .{v1_norm.data[0], v1_norm.data[1], v1_norm.data[2]});
+    // -----------------------------------------------------------------------
+    print("\n[vectors]\n", .{});
+    const v1 = zm.Vec3f{ .data = .{ 1.0, 1.0, 0.0 } };
+    printVec("v1", v1);
+    print("  v1.len() = {d:.4}\n", .{v1.len()});
+    printVec("v1.norm()", v1.norm());
 
-    const right = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0} };
-    const up = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0} };
-    const up_x_rightRH = right.crossRH(up);
-    std.debug.print("  right x up RH = ({d},{d},{d})\n", .{up_x_rightRH.data[0], up_x_rightRH.data[1], up_x_rightRH.data[2]});
-    const up_x_rightLH = right.crossLH(up);
-    std.debug.print("  right x up LH = ({d},{d},{d})\n", .{up_x_rightLH.data[0], up_x_rightLH.data[1], up_x_rightLH.data[2]});
+    const right = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
+    const up = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } };
+    printVec("right x up (RH)", right.crossRH(up));
+    printVec("right x up (LH)", right.crossLH(up));
+    print("  angle(right, up) = {d:.4} rad\n", .{right.angle(up)});
 
-    std.debug.print("matrices\n", .{});
-    std.debug.print("TODO\n", .{});
-    std.debug.print("ray\n", .{});
-    std.debug.print("TODO\n", .{});
-    std.debug.print("quaternion\n", .{});
-    std.debug.print("TODO\n", .{});
-    std.debug.print("aabb\n", .{});
-    std.debug.print("TODO\n", .{});
+    const incoming = zm.Vec2{ .data = .{ 1, -1 } };
+    const floor_normal = zm.Vec2{ .data = .{ 0, 1 } };
+    printVec("(1,-1) reflected off floor", incoming.reflect(floor_normal));
+    printVec("lerp((0,0,0), (10,20,30), 0.25)", zm.Vec3.zero().lerp(.{ .data = .{ 10, 20, 30 } }, 0.25));
+
+    // vectors of any dimension, e.g. a state vector
+    const state = zm.Vec(6, f64){ .data = .{ 1, 2, 3, 0.1, 0.2, 0.3 } };
+    print("  Vec(6, f64) state: |state| = {d:.4}\n", .{state.len()});
+
+    // -----------------------------------------------------------------------
+    print("\n[matrices]\n", .{});
+    const a = zm.Mat3{ .data = .{
+        .{ 4, -2, 1 },
+        .{ -2, 4, -2 },
+        .{ 1, -2, 4 },
+    } };
+    printMat("A", a);
+    print("  det(A) = {d:.4}, trace(A) = {d:.4}\n", .{ a.determinant(), a.trace() });
+
+    // solve A x = b
+    const b = zm.Vec3{ .data = .{ 11, -16, 17 } };
+    const a_inv = try a.inverse();
+    const x = a_inv.multiplyVec(b);
+    printVec("solution of A x = (11, -16, 17)", x);
+    printVec("check A x", a.multiplyVec(x));
+
+    const singular = zm.Mat2{ .data = .{ .{ 1, 2 }, .{ 2, 4 } } };
+    if (singular.inverse()) |_| {} else |err| print("  inverse of a singular matrix -> error.{s}\n", .{@errorName(err)});
+
+    // non-square matrices
+    const m23 = zm.Mat(2, 3, f64){ .data = .{ .{ 1, 2, 3 }, .{ 4, 5, 6 } } };
+    printMat("M (2x3) * M^T", m23.multiply(m23.transpose()));
+
+    // 3D transforms: model = T * R * S
+    const translation = zm.Mat4.translation(10, 0, 0);
+    const rotation = zm.Mat4.rotationRH(.{ .data = .{ 0, 1, 0 } }, pi / 2.0);
+    const scaling = zm.Mat4.scaling(2, 2, 2);
+    const model = translation.multiply(rotation).multiply(scaling);
+    printMat("model = T(10,0,0) * Ry(90deg) * S(2)", model);
+    printVec("model * (1, 0, 0)", transformPoint(model, .{ .data = .{ 1, 0, 0 } }));
+    printVec("inverse(model) * model * (1,2,3)", transformPoint(model.fastInverse().multiply(model), .{ .data = .{ 1, 2, 3 } }));
+
+    // camera
+    const eye = zm.Vec3{ .data = .{ 0, 2, 5 } };
+    const target = zm.Vec3.zero();
+    const view = zm.Mat4.lookAtRH(eye, target, up);
+    const proj = zm.Mat4.perspectiveRH(pi / 3.0, 16.0 / 9.0, 0.1, 100);
+    const view_proj = proj.multiply(view);
+    printVec("origin in NDC (perspective)", transformPoint(view_proj, target));
+    const ortho = zm.Mat4.orthographicRH(-10, 10, -10, 10, 0.1, 100);
+    printVec("(5,5,-50) in NDC (orthographic)", transformPoint(ortho, .{ .data = .{ 5, 5, -50 } }));
+
+    // -----------------------------------------------------------------------
+    print("\n[quaternions]\n", .{});
+    const q_yaw = zm.Quaterniond.fromAxisAngleRH(up, pi / 2.0);
+    printQuat("90deg about +Y", q_yaw);
+    printMat("as rotation matrix", zm.Mat3{ .data = blk: {
+        const m4 = zm.Mat4.fromQuaternion(q_yaw);
+        var d: [3][3]f64 = undefined;
+        for (0..3) |i| d[i] = m4.data[i][0..3].*;
+        break :blk d;
+    } });
+    printVec("rotate (1,0,0)", transformPoint(zm.Mat4.fromQuaternion(q_yaw), right));
+
+    const q_euler = zm.Quaterniond.fromEulerAnglesRH(.{ .data = .{ 0.1, 0.2, 0.3 } }, .xyz, .intrinsic);
+    printQuat("euler (0.1, 0.2, 0.3) xyz intrinsic", q_euler);
+    printQuat("q * q^-1", q_euler.multiply(q_euler.inverse()));
+
+    const q_from_mat = zm.Quaterniond.fromMat4(rotation);
+    printQuat("from Ry(90deg) matrix", q_from_mat);
+
+    print("  slerp(identity -> 90deg about +Y):\n", .{});
+    for ([_]f64{ 0, 0.25, 0.5, 0.75, 1 }) |t| {
+        const q = zm.Quaterniond.identity().slerp(q_yaw, t);
+        const angle = 2 * std.math.acos(q.w) * 180 / pi;
+        print("    t = {d:.2} -> {d:>6.2} deg\n", .{ t, angle });
+    }
+
+    // -----------------------------------------------------------------------
+    print("\n[ray]\n", .{});
+    const r = zm.Rayd.init(.{ .data = .{ 0, 1, 0 } }, (zm.Vec3{ .data = .{ 1, 0, 1 } }).norm());
+    printVec("ray origin", r.origin);
+    printVec("ray direction", r.direction);
+    for ([_]f64{ 0, 1, 2.5 }) |t| {
+        print("  ray.at({d:.1})", .{t});
+        printVec("", r.at(t));
+    }
+
+    // -----------------------------------------------------------------------
+    print("\n[aabb]\n", .{});
+    const box = zm.AABBd.init(zm.Vec3.zero(), zm.Vec3.init(2));
+    const other = zm.AABBd.init(zm.Vec3.init(1), zm.Vec3.init(3));
+    const far_box = zm.AABBd.init(zm.Vec3.init(5), zm.Vec3.init(6));
+    printVec("box.center()", box.center());
+    printVec("box.size()", box.size());
+    print("  box intersects other: {}\n", .{box.intersects(other)});
+    print("  box intersects far_box: {}\n", .{box.intersects(far_box)});
+    print("  box contains (1,1,1): {}\n", .{box.containsPoint(zm.Vec3.init(1))});
+    print("  box contains (3,1,1): {}\n", .{box.containsPoint(.{ .data = .{ 3, 1, 1 } })});
+    print("  box contains [0.5, 1.5]^3: {}\n", .{box.containsAABB(.init(zm.Vec3.init(0.5), zm.Vec3.init(1.5)))});
+
+    // the ray from above, sampled until it leaves the box
+    var t: f64 = 0;
+    while (box.containsPoint(r.at(t))) : (t += 0.1) {}
+    print("  ray leaves the box near t = {d:.1}\n", .{t});
+
+    // bounding boxes of any dimension
+    const rect = zm.AABB(2, f32).init(.{ .data = .{ 0, 0 } }, .{ .data = .{ 4, 3 } });
+    printVec("2D rect size", rect.size());
 }

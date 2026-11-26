@@ -18,7 +18,6 @@ pub const FrameConvention = enum {
     extrinsic,
 };
 
-
 pub const EaseType = enum {
     linear,
     ease_in,
@@ -37,9 +36,11 @@ pub fn ease(a: anytype, b: anytype, t: f32, ease_type: EaseType) @TypeOf(a, b, t
     };
 }
 
-/// `x` must be numeric.
+/// Logistic sigmoid. `x` must be a float or a `@Vector` of floats.
 pub fn sigmoid(x: anytype) @TypeOf(x) {
-    return 1.0 / (1.0 + @exp(-x));
+    const T = @TypeOf(x);
+    const one: T = if (@typeInfo(T) == .vector) @splat(1) else 1;
+    return one / (one + @exp(-x));
 }
 
 // vec namespace

@@ -3,7 +3,7 @@
     .version = "0.5.1",
     .fingerprint = 0xa70a9e6659feb570, // Changing this has security and trust implications.
 
-    .minimum_zig_version = "0.16.0-dev.2682+02142a54d",
+    .minimum_zig_version = "0.18.0-dev.1298+4a0817482",
 
     .dependencies = .{},
 
@@ -12,6 +12,6 @@
         "build.zig.zon",
         "src",
         "test",
-        "example",
+        "examples",
     },
 }

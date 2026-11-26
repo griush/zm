@@ -3,20 +3,11 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const root_source_file = b.path("src/zm.zig");
 
     // zm lib module
     const zm = b.addModule("zm", .{
-        .root_source_file = root_source_file,
+        .root_source_file = b.path("src/zm.zig"),
         .target = target,
-        .optimize = optimize,
-    });
-
-    // library for docs
-    const zm_lib = b.addLibrary(.{
-        .linkage = .static,
-        .name = "zm",
-        .root_module = zm,
     });
 
     // tests step
@@ -53,7 +44,7 @@ pub fn build(b: *std.Build) void {
     benchmark_step.dependOn(&b.addRunArtifact(benchmark).step);
 
     // example step
-    const example_step = b.step("example", "Run zm demo example");
+    const example_step = b.step("demo", "Run zm demo example");
     const example = b.addExecutable(.{
         .name = "zm-demo",
         .root_module = b.createModule(.{
@@ -66,14 +57,4 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(example);
     example_step.dependOn(&b.addRunArtifact(example).step);
-
-    // docs step
-    const install_docs = b.addInstallDirectory(.{
-        .source_dir = zm_lib.getEmittedDocs(),
-        .install_dir = .{ .custom = "." },
-        .install_subdir = "docs",
-    });
-
-    const docs_step = b.step("docs", "Emit documentation");
-    docs_step.dependOn(&install_docs.step);
 }

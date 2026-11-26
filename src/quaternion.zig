@@ -63,19 +63,7 @@ pub fn Quaternion(comptime T: type) type {
             const y = Self.fromAxisAngleRH(vec.Vec(3, T){ .data = .{ 0, 1, 0 } }, v.data[1]);
             const z = Self.fromAxisAngleRH(vec.Vec(3, T){ .data = .{ 0, 0, 1 } }, v.data[2]);
 
-            const composed = switch (order) {
-                .xyz => x.multiply(y).multiply(z),
-                .xzy => x.multiply(z).multiply(y),
-                .yxz => y.multiply(x).multiply(z),
-                .yzx => y.multiply(z).multiply(x),
-                .zxy => z.multiply(x).multiply(y),
-                .zyx => z.multiply(y).multiply(x),
-            };
-
-            return switch (frame) {
-                .intrinsic => composed,
-                .extrinsic => composed.conjugate(),
-            };
+            return composeEuler(x, y, z, order, frame);
         }
 
         pub fn fromEulerAnglesLH(v: vec.Vec(3, T), order: EulerOrder, frame: FrameConvention) Self {
@@ -83,18 +71,23 @@ pub fn Quaternion(comptime T: type) type {
             const y = Self.fromAxisAngleLH(vec.Vec(3, T){ .data = .{ 0, 1, 0 } }, v.data[1]);
             const z = Self.fromAxisAngleLH(vec.Vec(3, T){ .data = .{ 0, 0, 1 } }, v.data[2]);
 
-            const composed = switch (order) {
-                .xyz => x.multiply(y).multiply(z),
-                .xzy => x.multiply(z).multiply(y),
-                .yxz => y.multiply(x).multiply(z),
-                .yzx => y.multiply(z).multiply(x),
-                .zxy => z.multiply(x).multiply(y),
-                .zyx => z.multiply(y).multiply(x),
-            };
+            return composeEuler(x, y, z, order, frame);
+        }
 
+        /// Intrinsic rotations compose left to right (`a * b * c`), extrinsic
+        /// rotations about fixed axes compose in reverse (`c * b * a`).
+        fn composeEuler(x: Self, y: Self, z: Self, order: EulerOrder, frame: FrameConvention) Self {
+            const a, const b, const c = switch (order) {
+                .xyz => .{ x, y, z },
+                .xzy => .{ x, z, y },
+                .yxz => .{ y, x, z },
+                .yzx => .{ y, z, x },
+                .zxy => .{ z, x, y },
+                .zyx => .{ z, y, x },
+            };
             return switch (frame) {
-                .intrinsic => composed,
-                .extrinsic => composed.conjugate(),
+                .intrinsic => a.multiply(b).multiply(c),
+                .extrinsic => c.multiply(b).multiply(a),
             };
         }
 
@@ -237,7 +230,8 @@ pub fn Quaternion(comptime T: type) type {
             return lhs.w * rhs.w + lhs.x * rhs.x + lhs.y * rhs.y + lhs.z * rhs.z;
         }
 
-        /// No extrapolation. Clamps `t`.
+        /// Component-wise linear interpolation (result is not normalized).
+        /// Extrapolates if `t` is outside of 0..1 range.
         pub fn lerp(a: Self, b: Self, t: T) Self {
             const w = std.math.lerp(a.w, b.w, t);
             const x = std.math.lerp(a.x, b.x, t);
@@ -247,23 +241,30 @@ pub fn Quaternion(comptime T: type) type {
             return Self.init(w, x, y, z);
         }
 
-        /// No extrapolation. Clamps `t`.
+        /// Spherical interpolation along the shortest arc. Inputs should be unit quaternions.
+        /// Extrapolates if `t` is outside of 0..1 range.
         /// Implementation from: https://gitlab.com/bztsrc/slerp-opt/-/blob/master/slerp_cross.c
         pub fn slerp(qa: Self, qb: Self, t: T) Self {
             var a = 1.0 - t;
             var b = t;
             const d = qa.w * qb.w + qa.x * qb.x + qa.y * qb.y + qa.z * qb.z;
             var c = @abs(d);
+            // take the shortest arc (q and -q represent the same rotation)
+            const sign: T = if (d < 0) -1 else 1;
 
             if (c < 0.999) {
                 c = std.math.acos(c);
                 b = 1 / @sin(c);
                 a = @sin(a * c) * b;
-                b *= @sin(t * c);
-                if (d < 0) b = -b;
+                b *= @sin(t * c) * sign;
+                return Self.init(qa.w * a + qb.w * b, qa.x * a + qb.x * b, qa.y * a + qb.y * b, qa.z * a + qb.z * b);
             }
 
-            return Self.init(qa.w * a + qb.w * b, qa.x * a + qb.x * b, qa.y * a + qb.y * b, qa.z * a + qb.z * b);
+            // nearly parallel: normalized lerp is accurate and avoids dividing by sin(~0)
+            b *= sign;
+            var result = Self.init(qa.w * a + qb.w * b, qa.x * a + qb.x * b, qa.y * a + qb.y * b, qa.z * a + qb.z * b);
+            result.normalize();
+            return result;
         }
     };
 }

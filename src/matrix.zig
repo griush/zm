@@ -249,7 +249,13 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return inv;
         }
 
+        /// Closed-form 4x4 inverse (no singularity check).
         pub fn fastInverse(self: Self) Self {
+            comptime {
+                if (r != 4 or c != 4) {
+                    @compileError("fastInverse is only defined for 4x4 matrices");
+                }
+            }
             const m = self.data;
 
             const t0 = m[2][2] * m[3][3];
@@ -502,7 +508,7 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         }
 
         /// Returns a right-handed rotation transformation matrix.
-        /// `angle` takes in radians.
+        /// `axis` must be normalized. `angle` takes in radians.
         pub fn rotationRH(axis: vec.Vec(3, T), angle: T) Self {
             comptime {
                 if (r != 4 or c != 4) {
@@ -537,7 +543,7 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         }
 
         /// Returns a left-handed rotation transformation matrix.
-        /// `angle` takes in radians.
+        /// `axis` must be normalized. `angle` takes in radians.
         pub fn rotationLH(axis: vec.Vec(3, T), angle: T) Self {
             comptime {
                 if (r != 4 or c != 4) {
@@ -556,17 +562,17 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             const y = axis.data[1];
             const z = axis.data[2];
 
-            result.data[0][0] = x * x * omc + c;
+            result.data[0][0] = x * x * omc + cos_rads;
             result.data[0][1] = x * y * omc - z * s;
             result.data[0][2] = x * z * omc + y * s;
 
             result.data[1][0] = y * x * omc + z * s;
-            result.data[1][1] = y * y * omc + c;
+            result.data[1][1] = y * y * omc + cos_rads;
             result.data[1][2] = y * z * omc - x * s;
 
             result.data[2][0] = z * x * omc - y * s;
             result.data[2][1] = z * y * omc + x * s;
-            result.data[2][2] = z * z * omc + c;
+            result.data[2][2] = z * z * omc + cos_rads;
 
             return result;
         }

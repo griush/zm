@@ -6,7 +6,7 @@ zm is a Zig math library. It is fast and easy to use.
 
 ## Usage
 > [!NOTE]
-> This library is tracking Zig's master branch. Last tested with `0.16.0-dev.2682+02142a54d`.
+> This library is tracking Zig's master branch. Last tested with `0.18.0-dev.1298+4a0817482`.
 > It may not compile with newer or older versions.
 
 Run `zig fetch --save git+https://codeberg.org/grius/zm` on the directory of your `build.zig` and `build.zig.zon`.
@@ -25,7 +25,10 @@ const zm = @import("zm");
 ```
 
 ### Example
-Demo using the library (incomplete) [demo](/examples/demo.zig).
+See the [demo](/examples/demo.zig), a tour of the whole library. Run it with `zig build demo`.
+
+## Tests
+Run `zig build test`. Every public function is covered, including every runtime branch.
 
 ## Benchmarks
-See [benchmarks](/test/benchmark.zig).
+Run `zig build benchmark` (always built with ReleaseFast). See [benchmarks](/test/benchmark.zig).
