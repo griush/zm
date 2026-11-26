@@ -222,23 +222,24 @@ pub fn Quaternion(comptime T: type) type {
         /// Extrapolates if `t` is outside of 0..1 range.
         /// Implementation from: https://gitlab.com/bztsrc/slerp-opt/-/blob/master/slerp_cross.c
         pub fn slerp(qa: Self, qb: Self, t: T) Self {
-            var a = 1.0 - t;
-            var b = t;
             const d = qa.dot(qb);
-            var c = @abs(d);
+            const c = @abs(d);
             // take the shortest arc (q and -q represent the same rotation)
             const sign: T = if (d < 0) -1 else 1;
 
+            var a = 1.0 - t;
+            var b = t * sign;
+
             if (c < 0.999) {
-                c = std.math.acos(c);
-                b = 1 / @sin(c);
-                a = @sin(a * c) * b;
-                b *= @sin(t * c) * sign;
+                const theta = std.math.acos(c);
+                const inv_sin = 1.0 / @sqrt(1.0 - c * c); // = 1 / sin(theta), no trig
+                const s = @sin(@Vector(2, T){ a * theta, t * theta });
+                a = s[0] * inv_sin;
+                b = s[1] * inv_sin * sign;
                 return Self.init(qa.w * a + qb.w * b, qa.x * a + qb.x * b, qa.y * a + qb.y * b, qa.z * a + qb.z * b);
             }
 
             // nearly parallel: normalized lerp is accurate and avoids dividing by sin(~0)
-            b *= sign;
             return Self.init(qa.w * a + qb.w * b, qa.x * a + qb.x * b, qa.y * a + qb.y * b, qa.z * a + qb.z * b).normalize();
         }
     };

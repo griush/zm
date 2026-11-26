@@ -175,17 +175,16 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
                 }
             }
 
-            const k = @TypeOf(other).cols();
-            var result: Mat(r, k, T) = undefined;
-
-            inline for (0..r) |i| {
-                inline for (0..k) |j| {
-                    var sum: T = 0.0;
-                    inline for (0..c) |l| {
-                        sum += self.data[i][l] * other.data[l][j];
-                    }
-                    result.data[i][j] = sum;
+            const oc = @TypeOf(other).cols();
+            const V = @Vector(oc, T);
+            var result: Mat(r, oc, T) = undefined;
+            for (0..r) |i| {
+                var acc: V = @splat(0);
+                for (0..c) |k| {
+                    const brow: V = other.data[k]; // array -> vector
+                    acc = @mulAdd(V, @splat(self.data[i][k]), brow, acc);
                 }
+                result.data[i] = acc; // vector -> array
             }
             return result;
         }
