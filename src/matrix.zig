@@ -8,16 +8,12 @@ const EulerOrder = euler.EulerOrder;
 const EulerFrame = euler.EulerFrame;
 
 /// Range that a projection maps depth into, after the perspective divide (NDC z).
-/// Pick the one that matches your graphics API.
 pub const DepthRange = enum {
-    /// near -> -1, far -> 1. OpenGL default.
+    /// near -> -1, far -> 1
     minus_one_to_one,
-    /// near -> 0, far -> 1. Vulkan, Direct3D, Metal, WebGPU.
+    /// near -> 0, far -> 1
     zero_to_one,
-    /// near -> 1, far -> 0 ("reversed-Z"). Much better depth precision with a
-    /// floating point depth buffer, and allows an infinite far plane. Use on
-    /// Vulkan, Direct3D, Metal, WebGPU, or OpenGL with `glClipControl(.., GL_ZERO_TO_ONE)`.
-    /// Remember to clear depth to 0 and use a greater-than depth test.
+    /// near -> 1, far -> 0 ("reversed-Z")
     one_to_zero,
 
     /// NDC z values of the near and far planes.

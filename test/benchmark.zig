@@ -9,7 +9,7 @@
 //! on a noisy machine.
 
 const std = @import("std");
-const zm = @import("zm");
+const zlg = @import("zlg");
 
 const Io = std.Io;
 
@@ -25,17 +25,17 @@ const batch_size = 1 << 20;
 
 fn Pool(comptime T: type) type {
     return struct {
-        vec2: [pool_size]zm.Vec(2, T),
-        vec3: [pool_size]zm.Vec(3, T),
+        vec2: [pool_size]zlg.Vec(2, T),
+        vec3: [pool_size]zlg.Vec(3, T),
         /// unit vectors, for rotation axes
-        unit3: [pool_size]zm.Vec(3, T),
-        vec4: [pool_size]zm.Vec(4, T),
-        mat3: [pool_size]zm.Mat(3, 3, T),
-        mat4: [pool_size]zm.Mat(4, 4, T),
-        mat16: [pool_size]zm.Mat(16, 16, T),
-        quat: [pool_size]zm.Quaternion(T),
+        unit3: [pool_size]zlg.Vec(3, T),
+        vec4: [pool_size]zlg.Vec(4, T),
+        mat3: [pool_size]zlg.Mat(3, 3, T),
+        mat4: [pool_size]zlg.Mat(4, 4, T),
+        mat16: [pool_size]zlg.Mat(16, 16, T),
+        quat: [pool_size]zlg.Quaternion(T),
         scalar: [pool_size]T,
-        aabb: [pool_size]zm.AABB(3, T),
+        aabb: [pool_size]zlg.AABB(3, T),
 
         const Self = @This();
 
@@ -58,10 +58,10 @@ fn Pool(comptime T: type) type {
                     self.mat16[i].data[c][r] = num(rand);
                 };
 
-                self.quat[i] = zm.Quaternion(T).init(num(rand), num(rand), num(rand), num(rand)).normalize();
+                self.quat[i] = zlg.Quaternion(T).init(num(rand), num(rand), num(rand), num(rand)).normalize();
                 self.scalar[i] = rand.float(T);
-                const lo = zm.Vec(3, T){ .data = .{ num(rand), num(rand), num(rand) } };
-                self.aabb[i] = .init(lo, lo.add(zm.Vec(3, T).splat(rand.float(T))));
+                const lo = zlg.Vec(3, T){ .data = .{ num(rand), num(rand), num(rand) } };
+                self.aabb[i] = .init(lo, lo.add(zlg.Vec(3, T).splat(rand.float(T))));
             }
         }
 
@@ -103,10 +103,10 @@ fn report(out: *Io.Writer, name: []const u8, ops: u64, r: Result) !void {
 /// All per-operation benchmarks, instantiated for `T`.
 fn Ops(comptime T: type) type {
     const P = Pool(T);
-    const V3 = zm.Vec(3, T);
-    const M4 = zm.Mat(4, 4, T);
-    const M16 = zm.Mat(16, 16, T);
-    const Q = zm.Quaternion(T);
+    const V3 = zlg.Vec(3, T);
+    const M4 = zlg.Mat(4, 4, T);
+    const M16 = zlg.Mat(16, 16, T);
+    const Q = zlg.Quaternion(T);
     const nxt = struct {
         inline fn j(i: usize) usize {
             return (i + 1) & (pool_size - 1);
@@ -150,7 +150,7 @@ fn Ops(comptime T: type) type {
         fn mat4Multiply(p: *const P, i: usize) M4 {
             return p.mat4[i].mul(p.mat4[nxt(i)]);
         }
-        fn mat4MultiplyVec(p: *const P, i: usize) zm.Vec(4, T) {
+        fn mat4MultiplyVec(p: *const P, i: usize) zlg.Vec(4, T) {
             return p.mat4[i].mulVec(p.vec4[i]);
         }
         fn mat4Transpose(p: *const P, i: usize) M4 {
@@ -216,7 +216,7 @@ fn Ops(comptime T: type) type {
 
         // geometry
         fn rayAt(p: *const P, i: usize) V3 {
-            return zm.Ray(T).init(p.vec3[i], p.vec3[nxt(i)]).at(p.scalar[i]);
+            return zlg.Ray(T).init(p.vec3[i], p.vec3[nxt(i)]).at(p.scalar[i]);
         }
         fn aabbIntersects(p: *const P, i: usize) bool {
             return p.aabb[i].intersects(p.aabb[nxt(i)]);
@@ -227,10 +227,10 @@ fn Ops(comptime T: type) type {
 
         // scalar helpers
         fn ease(p: *const P, i: usize) T {
-            return zm.ease(@as(T, 0), @as(T, 1), p.scalar[i], .ease_in_out);
+            return zlg.ease(@as(T, 0), @as(T, 1), p.scalar[i], .ease_in_out);
         }
         fn sigmoid(p: *const P, i: usize) T {
-            return zm.sigmoid(p.scalar[i]);
+            return zlg.sigmoid(p.scalar[i]);
         }
     };
 }
@@ -299,8 +299,8 @@ fn runOps(comptime T: type, io: Io, out: *Io.Writer, pool: *const Pool(T)) !void
 /// Memory-bound streaming kernels over large arrays: closer to what a physics
 /// step, particle system, or mesh transform does every frame.
 fn runBatch(comptime T: type, io: Io, out: *Io.Writer, gpa: std.mem.Allocator, rand: std.Random) !void {
-    const V3 = zm.Vec(3, T);
-    const M4 = zm.Mat(4, 4, T);
+    const V3 = zlg.Vec(3, T);
+    const M4 = zlg.Mat(4, 4, T);
 
     const src = try gpa.alloc(V3, batch_size);
     defer gpa.free(src);

@@ -2,7 +2,7 @@
 <img src="https://raw.githubusercontent.com/griush/resources/f5f9659dd5c4d18d63ff9bc2e67b8feee874e482/logos/zm-light.svg#gh-light-mode-only" alt="zm Logo" width="400px">
 
 # zm - Fast math library
-zm is a Zig math library. It is fast and easy to use.
+zm is a Zig math package, contains different math modules.
 
 ## Usage
 > [!NOTE]
@@ -17,20 +17,15 @@ const zm = b.dependency("zm", .{
     .target = target,
     .optimize = optimize,
 });
-module.addImport("zm", zm.module("zm"));
+module.addImport("zlg", zm.module("zlg"));
 ```
 Now, in your code, you can use:
 ```zig
-const zm = @import("zm");
+const zlg = @import("zlg");
 ```
 
-### Conventions
-- **Matrices** are stored column-major (`data[col][row]`, so `data[3]` of a 4x4 is the translation column) and multiply column vectors on the right (`M * v`), so `T.mul(R).mul(S)` scales, then rotates, then translates. This is the layout GLSL, HLSL (SPIR-V), Slang and WGSL expect, so matrices upload to the GPU as-is. Use `fromRows` to write literals in reading order, and `at(row, col)` / `set(row, col, v)` for element access.
-- **Handedness** only affects camera matrices: `lookAtRH/LH`, `perspectiveRH/LH`, `orthographicRH/LH`. Rotations, quaternions and `cross` use the same math in both systems, as in GLM and DirectXMath.
-- **Depth range** is chosen per projection: `.minus_one_to_one` (OpenGL), `.zero_to_one` (Vulkan, Direct3D, Metal, WebGPU) or `.one_to_zero` (reversed-Z, recommended for depth precision). Pass `std.math.inf(T)` as `far` for an infinite far plane.
-- **Euler angles** take an `EulerOrder` (all 12 sequences: 6 Tait-Bryan and 6 proper Euler) and an `EulerFrame` (`.intrinsic` or `.extrinsic`). Angles are in sequence order, so `angles.data[0]` is the first rotation. This matches SciPy's `Rotation.from_euler`.
-- **Quaternions** are stored as `x, y, z, w` (glTF/GPU order); `init` takes `w` first.
-- **Rotation axes** must be normalized. This is asserted in Debug and ReleaseSafe builds.
+### Modules
+- `zlg` - Fast, static, linear algebra, perfect for small matrices, game engines, etc.
 
 ### Example
 See the [demo](/examples/demo.zig), a tour of the whole library. Run it with `zig build demo`.

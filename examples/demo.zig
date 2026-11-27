@@ -1,7 +1,7 @@
 //! zm demo: a tour of the library. Run with `zig build demo`.
 
 const std = @import("std");
-const zm = @import("zm");
+const zlg = @import("zlg");
 
 const print = std.debug.print;
 const pi = std.math.pi;
@@ -32,7 +32,7 @@ fn printQuat(name: []const u8, q: anytype) void {
 }
 
 /// Applies a 4x4 transform to a 3D point (w = 1) with perspective divide.
-fn transformPoint(m: zm.Mat4, p: zm.Vec3) zm.Vec3 {
+fn transformPoint(m: zlg.Mat4, p: zlg.Vec3) zlg.Vec3 {
     const h = m.mulVec(.{ .data = .{ p.data[0], p.data[1], p.data[2], 1 } });
     return .{ .data = .{ h.data[0] / h.data[3], h.data[1] / h.data[3], h.data[2] / h.data[3] } };
 }
@@ -42,41 +42,41 @@ pub fn main() !void {
 
     // -----------------------------------------------------------------------
     print("\n[easing and animations]\n", .{});
-    inline for (.{ zm.EaseType.linear, .ease_in, .ease_out, .ease_in_out }) |e| {
+    inline for (.{ zlg.EaseType.linear, .ease_in, .ease_out, .ease_in_out }) |e| {
         print("  {s:<12}", .{@tagName(e)});
         for ([_]f32{ 0, 0.25, 0.5, 0.75, 1 }) |t| {
-            const v: f32 = zm.ease(@as(f32, 0), @as(f32, 100), t, e);
+            const v: f32 = zlg.ease(@as(f32, 0), @as(f32, 100), t, e);
             print(" {d:>6.2}", .{v});
         }
         print("\n", .{});
     }
-    print("  sigmoid(-2, 0, 2) = {d:.4}, {d:.4}, {d:.4}\n", .{ zm.sigmoid(@as(f64, -2)), zm.sigmoid(@as(f64, 0)), zm.sigmoid(@as(f64, 2)) });
+    print("  sigmoid(-2, 0, 2) = {d:.4}, {d:.4}, {d:.4}\n", .{ zlg.sigmoid(@as(f64, -2)), zlg.sigmoid(@as(f64, 0)), zlg.sigmoid(@as(f64, 2)) });
 
     // -----------------------------------------------------------------------
     print("\n[vectors]\n", .{});
-    const v1 = zm.Vec3f{ .data = .{ 1.0, 1.0, 0.0 } };
+    const v1 = zlg.Vec3f{ .data = .{ 1.0, 1.0, 0.0 } };
     printVec("v1", v1);
     print("  v1.len() = {d:.4}\n", .{v1.len()});
     printVec("v1.normalize()", v1.normalize());
 
-    const right = zm.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
-    const up = zm.Vec3{ .data = .{ 0.0, 1.0, 0.0 } };
+    const right = zlg.Vec3{ .data = .{ 1.0, 0.0, 0.0 } };
+    const up = zlg.Vec3{ .data = .{ 0.0, 1.0, 0.0 } };
     // same formula in RH and LH systems: x cross y = z in both
     printVec("right x up", right.cross(up));
     print("  angle(right, up) = {d:.4} rad\n", .{right.angle(up)});
 
-    const incoming = zm.Vec2{ .data = .{ 1, -1 } };
-    const floor_normal = zm.Vec2{ .data = .{ 0, 1 } };
+    const incoming = zlg.Vec2{ .data = .{ 1, -1 } };
+    const floor_normal = zlg.Vec2{ .data = .{ 0, 1 } };
     printVec("(1,-1) reflected off floor", incoming.reflect(floor_normal));
-    printVec("lerp((0,0,0), (10,20,30), 0.25)", zm.Vec3.zero().lerp(.{ .data = .{ 10, 20, 30 } }, 0.25));
+    printVec("lerp((0,0,0), (10,20,30), 0.25)", zlg.Vec3.zero().lerp(.{ .data = .{ 10, 20, 30 } }, 0.25));
 
     // vectors of any dimension, e.g. a state vector
-    const state = zm.Vec(6, f64){ .data = .{ 1, 2, 3, 0.1, 0.2, 0.3 } };
+    const state = zlg.Vec(6, f64){ .data = .{ 1, 2, 3, 0.1, 0.2, 0.3 } };
     print("  Vec(6, f64) state: |state| = {d:.4}\n", .{state.len()});
 
     // -----------------------------------------------------------------------
     print("\n[matrices]\n", .{});
-    const a = zm.Mat3.fromRows(.{
+    const a = zlg.Mat3.fromRows(.{
         .{ 4, -2, 1 },
         .{ -2, 4, -2 },
         .{ 1, -2, 4 },
@@ -85,46 +85,46 @@ pub fn main() !void {
     print("  det(A) = {d:.4}, trace(A) = {d:.4}\n", .{ a.determinant(), a.trace() });
 
     // solve A x = b
-    const b = zm.Vec3{ .data = .{ 11, -16, 17 } };
+    const b = zlg.Vec3{ .data = .{ 11, -16, 17 } };
     const a_inv = try a.inverse();
     const x = a_inv.mulVec(b);
     printVec("solution of A x = (11, -16, 17)", x);
     printVec("check A x", a.mulVec(x));
 
-    const singular = zm.Mat2.fromRows(.{ .{ 1, 2 }, .{ 2, 4 } });
+    const singular = zlg.Mat2.fromRows(.{ .{ 1, 2 }, .{ 2, 4 } });
     if (singular.inverse()) |_| {} else |err| print("  inverse of a singular matrix -> error.{s}\n", .{@errorName(err)});
 
     // non-square matrices
-    const m23 = zm.Mat(2, 3, f64).fromRows(.{ .{ 1, 2, 3 }, .{ 4, 5, 6 } });
+    const m23 = zlg.Mat(2, 3, f64).fromRows(.{ .{ 1, 2, 3 }, .{ 4, 5, 6 } });
     printMat("M (2x3) * M^T", m23.mul(m23.transpose()));
 
     // 3D transforms: model = T * R * S
-    const translation = zm.Mat4.translation(10, 0, 0);
-    const rotation = zm.Mat4.rotation(up, pi / 2.0);
-    const scaling = zm.Mat4.scaling(2, 2, 2);
+    const translation = zlg.Mat4.translation(10, 0, 0);
+    const rotation = zlg.Mat4.rotation(up, pi / 2.0);
+    const scaling = zlg.Mat4.scaling(2, 2, 2);
     const model = translation.mul(rotation).mul(scaling);
     printMat("model = T(10,0,0) * Ry(90deg) * S(2)", model);
     printVec("model * (1, 0, 0)", transformPoint(model, .{ .data = .{ 1, 0, 0 } }));
     printVec("inverse(model) * model * (1,2,3)", transformPoint(model.fastInverse().mul(model), .{ .data = .{ 1, 2, 3 } }));
 
     // camera
-    const eye = zm.Vec3{ .data = .{ 0, 2, 5 } };
-    const target = zm.Vec3.zero();
-    const view = zm.Mat4.lookAtRH(eye, target, up);
-    const proj = zm.Mat4.perspectiveRH(pi / 3.0, 16.0 / 9.0, 0.1, 100, .zero_to_one);
+    const eye = zlg.Vec3{ .data = .{ 0, 2, 5 } };
+    const target = zlg.Vec3.zero();
+    const view = zlg.Mat4.lookAtRH(eye, target, up);
+    const proj = zlg.Mat4.perspectiveRH(pi / 3.0, 16.0 / 9.0, 0.1, 100, .zero_to_one);
     const view_proj = proj.mul(view);
     printVec("origin in NDC (perspective, Vulkan/D3D depth)", transformPoint(view_proj, target));
-    const ortho = zm.Mat4.orthographicRH(-10, 10, -10, 10, 0.1, 100, .minus_one_to_one);
+    const ortho = zlg.Mat4.orthographicRH(-10, 10, -10, 10, 0.1, 100, .minus_one_to_one);
     printVec("(5,5,-50) in NDC (orthographic, OpenGL depth)", transformPoint(ortho, .{ .data = .{ 5, 5, -50 } }));
 
     // depth precision: NDC z of points at increasing distance, near = 0.1, far = 1000
     print("  NDC depth by distance (near 0.1, far 1000; reversed-Z uses an infinite far plane):\n", .{});
     print("    {s:>8} {s:>12} {s:>12} {s:>12}\n", .{ "dist", "-1..1", "0..1", "1..0 inf" });
-    const p_gl = zm.Mat4.perspectiveRH(pi / 3.0, 1, 0.1, 1000, .minus_one_to_one);
-    const p_vk = zm.Mat4.perspectiveRH(pi / 3.0, 1, 0.1, 1000, .zero_to_one);
-    const p_rev = zm.Mat4.perspectiveRH(pi / 3.0, 1, 0.1, std.math.inf(f64), .one_to_zero);
+    const p_gl = zlg.Mat4.perspectiveRH(pi / 3.0, 1, 0.1, 1000, .minus_one_to_one);
+    const p_vk = zlg.Mat4.perspectiveRH(pi / 3.0, 1, 0.1, 1000, .zero_to_one);
+    const p_rev = zlg.Mat4.perspectiveRH(pi / 3.0, 1, 0.1, std.math.inf(f64), .one_to_zero);
     for ([_]f64{ 0.1, 0.2, 1, 10, 100, 1000 }) |dist| {
-        const pt = zm.Vec3{ .data = .{ 0, 0, -dist } };
+        const pt = zlg.Vec3{ .data = .{ 0, 0, -dist } };
         print("    {d:>8.1} {d:>12.6} {d:>12.6} {d:>12.6}\n", .{
             dist,
             transformPoint(p_gl, pt).data[2],
@@ -135,35 +135,35 @@ pub fn main() !void {
 
     // -----------------------------------------------------------------------
     print("\n[quaternions]\n", .{});
-    const q_yaw = zm.Quaterniond.fromAxisAngle(up, pi / 2.0);
+    const q_yaw = zlg.Quaterniond.fromAxisAngle(up, pi / 2.0);
     printQuat("90deg about +Y", q_yaw);
-    const q_yaw_mat = zm.Mat3.fromQuaternion(q_yaw);
+    const q_yaw_mat = zlg.Mat3.fromQuaternion(q_yaw);
     printMat("as rotation matrix", q_yaw_mat);
     printVec("rotate (1,0,0)", q_yaw_mat.mulVec(right));
 
     // aerospace yaw, pitch, roll: intrinsic z-y-x, angles in sequence order
-    const ypr = zm.Vec3{ .data = .{ 0.3, 0.2, 0.1 } };
-    const q_euler = zm.Quaterniond.fromEuler(ypr, .zyx, .intrinsic);
+    const ypr = zlg.Vec3{ .data = .{ 0.3, 0.2, 0.1 } };
+    const q_euler = zlg.Quaterniond.fromEuler(ypr, .zyx, .intrinsic);
     printQuat("yaw 0.3, pitch 0.2, roll 0.1 (zyx intrinsic)", q_euler);
     // the same rotation as extrinsic x-y-z with the angles reversed
-    printQuat("roll, pitch, yaw (xyz extrinsic)", zm.Quaterniond.fromEuler(.{ .data = .{ 0.1, 0.2, 0.3 } }, .xyz, .extrinsic));
+    printQuat("roll, pitch, yaw (xyz extrinsic)", zlg.Quaterniond.fromEuler(.{ .data = .{ 0.1, 0.2, 0.3 } }, .xyz, .extrinsic));
     // proper Euler angles, as used in rigid-body mechanics (precession, nutation, spin)
-    printQuat("zxz (0.5, 0.4, 0.3)", zm.Quaterniond.fromEuler(.{ .data = .{ 0.5, 0.4, 0.3 } }, .zxz, .intrinsic));
+    printQuat("zxz (0.5, 0.4, 0.3)", zlg.Quaterniond.fromEuler(.{ .data = .{ 0.5, 0.4, 0.3 } }, .zxz, .intrinsic));
     printQuat("q * q^-1", q_euler.mul(q_euler.inverse()));
 
-    const q_from_mat = zm.Quaterniond.fromMat4(rotation);
+    const q_from_mat = zlg.Quaterniond.fromMat4(rotation);
     printQuat("from Ry(90deg) matrix", q_from_mat);
 
     print("  slerp(identity -> 90deg about +Y):\n", .{});
     for ([_]f64{ 0, 0.25, 0.5, 0.75, 1 }) |t| {
-        const q = zm.Quaterniond.identity().slerp(q_yaw, t);
+        const q = zlg.Quaterniond.identity().slerp(q_yaw, t);
         const angle = 2 * std.math.acos(q.w) * 180 / pi;
         print("    t = {d:.2} -> {d:>6.2} deg\n", .{ t, angle });
     }
 
     // -----------------------------------------------------------------------
     print("\n[ray]\n", .{});
-    const r = zm.Rayd.init(.{ .data = .{ 0, 1, 0 } }, (zm.Vec3{ .data = .{ 1, 0, 1 } }).normalize());
+    const r = zlg.Rayd.init(.{ .data = .{ 0, 1, 0 } }, (zlg.Vec3{ .data = .{ 1, 0, 1 } }).normalize());
     printVec("ray origin", r.origin);
     printVec("ray direction", r.direction);
     for ([_]f64{ 0, 1, 2.5 }) |t| {
@@ -173,16 +173,16 @@ pub fn main() !void {
 
     // -----------------------------------------------------------------------
     print("\n[aabb]\n", .{});
-    const box = zm.AABBd.init(zm.Vec3.zero(), zm.Vec3.splat(2));
-    const other = zm.AABBd.init(zm.Vec3.splat(1), zm.Vec3.splat(3));
-    const far_box = zm.AABBd.init(zm.Vec3.splat(5), zm.Vec3.splat(6));
+    const box = zlg.AABBd.init(zlg.Vec3.zero(), zlg.Vec3.splat(2));
+    const other = zlg.AABBd.init(zlg.Vec3.splat(1), zlg.Vec3.splat(3));
+    const far_box = zlg.AABBd.init(zlg.Vec3.splat(5), zlg.Vec3.splat(6));
     printVec("box.center()", box.center());
     printVec("box.size()", box.size());
     print("  box intersects other: {}\n", .{box.intersects(other)});
     print("  box intersects far_box: {}\n", .{box.intersects(far_box)});
-    print("  box contains (1,1,1): {}\n", .{box.containsPoint(zm.Vec3.splat(1))});
+    print("  box contains (1,1,1): {}\n", .{box.containsPoint(zlg.Vec3.splat(1))});
     print("  box contains (3,1,1): {}\n", .{box.containsPoint(.{ .data = .{ 3, 1, 1 } })});
-    print("  box contains [0.5, 1.5]^3: {}\n", .{box.containsAABB(.init(zm.Vec3.splat(0.5), zm.Vec3.splat(1.5)))});
+    print("  box contains [0.5, 1.5]^3: {}\n", .{box.containsAABB(.init(zlg.Vec3.splat(0.5), zlg.Vec3.splat(1.5)))});
 
     // the ray from above, sampled until it leaves the box
     var t: f64 = 0;
@@ -190,6 +190,6 @@ pub fn main() !void {
     print("  ray leaves the box near t = {d:.1}\n", .{t});
 
     // bounding boxes of any dimension
-    const rect = zm.AABB(2, f32).init(.{ .data = .{ 0, 0 } }, .{ .data = .{ 4, 3 } });
+    const rect = zlg.AABB(2, f32).init(.{ .data = .{ 0, 0 } }, .{ .data = .{ 4, 3 } });
     printVec("2D rect size", rect.size());
 }

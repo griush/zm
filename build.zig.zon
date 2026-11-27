@@ -1,6 +1,6 @@
 .{
     .name = .zm,
-    .version = "0.5.1",
+    .version = "0.6.0",
     .fingerprint = 0xa70a9e6659feb570, // Changing this has security and trust implications.
 
     .minimum_zig_version = "0.18.0-dev.1298+4a0817482",
@@ -12,6 +12,5 @@
         "build.zig.zon",
         "src",
         "test",
-        "examples",
     },
 }

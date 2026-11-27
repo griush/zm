@@ -1,10 +1,5 @@
-//! zm - Fast, Zig math library, fully cross-platform.
+//! zlg - Fast, static linear algebra library.
 //! For all types, the default is f64. Type names ending with `f` are f32.
-//!
-//! Handedness: rotations, cross products and quaternions use the same math in
-//! right- and left-handed coordinate systems, so they have a single version.
-//! Only camera matrices (`lookAt*`, `perspective*`, `orthographic*`) depend on
-//! handedness and come in `RH`/`LH` variants, which also take a `DepthRange`.
 
 const std = @import("std");
 
