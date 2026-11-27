@@ -1,16 +1,20 @@
-const vec = @import("vec.zig");
+const vec = @import("zlg").vec;
 
-pub fn Ray(comptime T: type) type {
+pub fn Ray(d: comptime_int, comptime T: type) type {
     const type_info = @typeInfo(T);
     comptime switch (type_info) {
         .float => {},
         else => @compileError("Ray is not implemented for type " ++ @typeName(T)),
     };
 
-    return struct {
+    if (d <= 0) {
+        @compileError("Ray dimension must be > 0");
+    }
+
+    return extern struct {
         const Self = @This();
 
-        const V = vec.Vec(3, T);
+        const V = vec.Vec(d, T);
 
         origin: V,
         direction: V,

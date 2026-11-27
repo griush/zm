@@ -4,10 +4,25 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    // zsl module
+    const zsl = b.addModule("zsl", .{
+        .root_source_file = b.path("src/zsl.zig"),
+        .target = target,
+    });
+
     // zlg module
     const zlg = b.addModule("zlg", .{
         .root_source_file = b.path("src/zlg.zig"),
         .target = target,
+    });
+
+    // zgm module
+    const zgm = b.addModule("zgm", .{
+        .root_source_file = b.path("src/zgm.zig"),
+        .target = target,
+        .imports = &.{
+            .{ .name = "zlg", .module = zlg },
+        },
     });
 
     // tests step
@@ -19,7 +34,9 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = optimize,
             .imports = &.{
+                .{ .name = "zsl", .module = zsl },
                 .{ .name = "zlg", .module = zlg },
+                .{ .name = "zgm", .module = zgm },
             },
         }),
     });
@@ -36,7 +53,9 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = .ReleaseFast,
             .imports = &.{
+                .{ .name = "zsl", .module = zsl },
                 .{ .name = "zlg", .module = zlg },
+                .{ .name = "zgm", .module = zgm },
             },
         }),
     });
@@ -51,7 +70,9 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("examples/demo.zig"),
             .target = target,
             .imports = &.{
+                .{ .name = "zsl", .module = zsl },
                 .{ .name = "zlg", .module = zlg },
+                .{ .name = "zgm", .module = zgm },
             },
         }),
     });

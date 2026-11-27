@@ -66,7 +66,7 @@ pub fn Quaternion(comptime T: type) type {
         }
 
         /// Rotation from Euler angles. `angles` are in sequence order: `angles.data[0]`
-        /// is the angle of the first rotation in `order`. See `zm.euler` for the conventions.
+        /// is the angle of the first rotation in `order`. See `zlg.euler` for the conventions.
         pub fn fromEuler(angles: vec.Vec(3, T), order: EulerOrder, frame: EulerFrame) Self {
             const axes = order.axes();
             const q0 = fromBasisAxis(axes[0], angles.data[0]);
@@ -96,31 +96,168 @@ pub fn Quaternion(comptime T: type) type {
 
             if (trace > 0) {
                 const s = @sqrt(trace + 1.0) * 2.0;
+                const inv_s = 1.0 / s;
                 q.w = 0.25 * s;
-                q.x = (m.at(2, 1) - m.at(1, 2)) / s;
-                q.y = (m.at(0, 2) - m.at(2, 0)) / s;
-                q.z = (m.at(1, 0) - m.at(0, 1)) / s;
+                q.x = (m.at(2, 1) - m.at(1, 2)) * inv_s;
+                q.y = (m.at(0, 2) - m.at(2, 0)) * inv_s;
+                q.z = (m.at(1, 0) - m.at(0, 1)) * inv_s;
             } else if (m.at(0, 0) > m.at(1, 1) and m.at(0, 0) > m.at(2, 2)) {
                 const s = @sqrt(1.0 + m.at(0, 0) - m.at(1, 1) - m.at(2, 2)) * 2.0;
-                q.w = (m.at(2, 1) - m.at(1, 2)) / s;
+                const inv_s = 1.0 / s;
+                q.w = (m.at(2, 1) - m.at(1, 2)) * inv_s;
                 q.x = 0.25 * s;
-                q.y = (m.at(0, 1) + m.at(1, 0)) / s;
-                q.z = (m.at(0, 2) + m.at(2, 0)) / s;
+                q.y = (m.at(0, 1) + m.at(1, 0)) * inv_s;
+                q.z = (m.at(0, 2) + m.at(2, 0)) * inv_s;
             } else if (m.at(1, 1) > m.at(2, 2)) {
                 const s = @sqrt(1.0 + m.at(1, 1) - m.at(0, 0) - m.at(2, 2)) * 2.0;
-                q.w = (m.at(0, 2) - m.at(2, 0)) / s;
-                q.x = (m.at(0, 1) + m.at(1, 0)) / s;
+                const inv_s = 1.0 / s;
+                q.w = (m.at(0, 2) - m.at(2, 0)) * inv_s;
+                q.x = (m.at(0, 1) + m.at(1, 0)) * inv_s;
                 q.y = 0.25 * s;
-                q.z = (m.at(1, 2) + m.at(2, 1)) / s;
+                q.z = (m.at(1, 2) + m.at(2, 1)) * inv_s;
             } else {
                 const s = @sqrt(1.0 + m.at(2, 2) - m.at(0, 0) - m.at(1, 1)) * 2.0;
-                q.w = (m.at(1, 0) - m.at(0, 1)) / s;
-                q.x = (m.at(0, 2) + m.at(2, 0)) / s;
-                q.y = (m.at(1, 2) + m.at(2, 1)) / s;
+                const inv_s = 1.0 / s;
+                q.w = (m.at(1, 0) - m.at(0, 1)) * inv_s;
+                q.x = (m.at(0, 2) + m.at(2, 0)) * inv_s;
+                q.y = (m.at(1, 2) + m.at(2, 1)) * inv_s;
                 q.z = 0.25 * s;
             }
 
             return q;
+        }
+
+        /// Shortest rotation that turns the direction of `from` into the direction
+        /// of `to`. Neither needs to be normalized, but both must be non-zero.
+        /// For opposite vectors it rotates 180° about an axis perpendicular to `from`.
+        pub fn fromTo(from: vec.Vec(3, T), to: vec.Vec(3, T)) Self {
+            // q = (|a||b| + a·b, a × b), normalized: half the angle between a and b
+            const n = @sqrt(from.lenSq() * to.lenSq());
+            const w = n + from.dot(to);
+            if (w <= std.math.floatEps(T) * n) {
+                // opposite: any axis perpendicular to `from`
+                const a = from.data;
+                const axis: vec.Vec(3, T) = if (@abs(a[0]) > @abs(a[2]))
+                    .{ .data = .{ -a[1], a[0], 0 } }
+                else
+                    .{ .data = .{ 0, -a[2], a[1] } };
+                return Self.fromVec3(0, axis).normalize();
+            }
+            return Self.fromVec3(w, from.cross(to)).normalize();
+        }
+
+        /// Orientation of an object whose local forward axis (-Z) points along
+        /// `forward`, with its local +Y as close to `up` as possible.
+        /// Right-handed, like `Mat.lookAtRH`: this is the camera's rotation,
+        /// and its `conjugate` is the rotation part of `lookAtRH`.
+        /// `forward` must be non-zero and not parallel to `up`.
+        pub fn lookRotationRH(forward: vec.Vec(3, T), up: vec.Vec(3, T)) Self {
+            return lookRotation(forward.neg().normalize(), up);
+        }
+
+        /// Orientation of an object whose local forward axis (+Z) points along
+        /// `forward`, with its local +Y as close to `up` as possible.
+        /// Left-handed, like `Mat.lookAtLH` (and Unity's `LookRotation`): its
+        /// `conjugate` is the rotation part of `lookAtLH`.
+        /// `forward` must be non-zero and not parallel to `up`.
+        pub fn lookRotationLH(forward: vec.Vec(3, T), up: vec.Vec(3, T)) Self {
+            return lookRotation(forward.normalize(), up);
+        }
+
+        /// `z` is the unit local z axis, in world space.
+        fn lookRotation(z: vec.Vec(3, T), up: vec.Vec(3, T)) Self {
+            const x = up.cross(z).normalize();
+            const y = z.cross(x);
+            return fromMat3(mat.Mat(3, 3, T).fromCols(.{ x.data, y.data, z.data }));
+        }
+
+        pub const AxisAngle = struct {
+            axis: vec.Vec(3, T),
+            angle: T,
+        };
+
+        /// Axis (normalized) and angle in radians, with the angle in `[0, π]`.
+        /// The inverse of `fromAxisAngle`, up to the sign of the axis.
+        /// For the identity, where any axis works, the axis is +X.
+        /// `self` should be normalized.
+        pub fn toAxisAngle(self: Self) AxisAngle {
+            // q and -q are the same rotation: pick w >= 0 so the angle is at most π
+            const q = if (self.w < 0) self.neg() else self;
+            const v = vec.Vec(3, T){ .data = .{ q.x, q.y, q.z } };
+            const s = v.len();
+            if (s == 0) return .{ .axis = .{ .data = .{ 1, 0, 0 } }, .angle = 0 };
+            return .{ .axis = v.scale(1 / s), .angle = 2 * std.math.atan2(s, q.w) };
+        }
+
+        /// Euler angles of this rotation, in sequence order, the inverse of
+        /// `fromEuler`. `self` should be normalized.
+        ///
+        /// The first and third angles are in `[-π, π]`. The second is in
+        /// `[-π/2, π/2]` for Tait-Bryan orders and `[0, π]` for proper Euler orders.
+        /// In gimbal lock (second angle at the end of its range) the first and
+        /// third angles are not unique; the third is then set to 0, like SciPy.
+        ///
+        /// Method: Bernardes & Viollet, "Quaternion to Euler angles conversion:
+        /// A direct, general and computationally efficient method" (2022).
+        pub fn toEuler(self: Self, order: EulerOrder, frame: EulerFrame) vec.Vec(3, T) {
+            const pi = std.math.pi;
+            const atan2 = std.math.atan2;
+            const hypot = std.math.hypot;
+
+            // The method is for extrinsic sequences. Intrinsic `abc` with angles
+            // (p, q, r) is extrinsic `cba` with (r, q, p).
+            const extrinsic = frame == .extrinsic;
+            const seq = order.axes();
+            const i: usize = if (extrinsic) seq[0] else seq[2];
+            const j: usize = seq[1];
+            const proper = seq[0] == seq[2];
+            const k: usize = if (proper) 3 - i - j else (if (extrinsic) seq[2] else seq[0]);
+
+            // +1 for an even permutation of (x, y, z), -1 for an odd one
+            const ii: i32 = @intCast(i);
+            const jj: i32 = @intCast(j);
+            const kk: i32 = @intCast(k);
+            const sign: T = @floatFromInt(@divExact((ii - jj) * (jj - kk) * (kk - ii), 2));
+
+            const q = [4]T{ self.x, self.y, self.z, self.w };
+            const a, const b, const c, const d = if (proper)
+                .{ q[3], q[i], q[j], q[k] * sign }
+            else
+                .{ q[3] - q[j], q[i] + q[k] * sign, q[j] + q[3], q[k] * sign - q[i] };
+
+            var angles: [3]T = undefined;
+            angles[1] = 2 * atan2(hypot(c, d), hypot(a, b));
+
+            const half_sum = atan2(b, a);
+            const half_diff = atan2(d, c);
+            const tolerance = 16 * std.math.floatEps(T);
+            const first: usize = if (extrinsic) 0 else 2; // becomes angles[0] after the reversal
+            const third = 2 - first;
+
+            if (@abs(angles[1]) <= tolerance) {
+                // gimbal lock: only first + third is defined
+                angles[third] = 0;
+                angles[first] = 2 * half_sum;
+            } else if (@abs(angles[1] - pi) <= tolerance) {
+                // gimbal lock: only third - first is defined
+                angles[third] = 0;
+                angles[first] = if (extrinsic) -2 * half_diff else 2 * half_diff;
+            } else {
+                angles[0] = half_sum - half_diff;
+                angles[2] = half_sum + half_diff;
+            }
+
+            if (!proper) {
+                angles[2] *= sign;
+                angles[1] -= pi / 2.0;
+            }
+
+            if (!extrinsic) std.mem.swap(T, &angles[0], &angles[2]);
+
+            for (&angles) |*angle| {
+                if (angle.* < -pi) angle.* += 2 * pi else if (angle.* > pi) angle.* -= 2 * pi;
+            }
+            return .{ .data = angles };
         }
 
         pub fn add(self: Self, other: Self) Self {
@@ -188,6 +325,24 @@ pub fn Quaternion(comptime T: type) type {
             const magnitude = self.len();
             if (std.debug.runtime_safety and magnitude == 0) @panic("cannot normalize a zero quaternion");
             return self.scale(1 / magnitude);
+        }
+
+        /// Rotates the vector `v` by `self`, i.e. `q * v * q⁻¹`.
+        /// `self` must be normalized (not checked: this is a hot path).
+        pub fn rotate(self: Self, v: vec.Vec(3, T)) vec.Vec(3, T) {
+            // t = 2 (u × v), v' = v + w t + u × t
+            const u = vec.Vec(3, T){ .data = .{ self.x, self.y, self.z } };
+            const t = u.cross(v).scale(2);
+            return v.add(t.scale(self.w)).add(u.cross(t));
+        }
+
+        /// `true` if every component differs from `other` by at most `tolerance`.
+        /// Component-wise: `q` and `-q` are the same rotation but not `approxEql`.
+        pub fn approxEql(self: Self, other: Self, tolerance: T) bool {
+            return @abs(self.w - other.w) <= tolerance and
+                @abs(self.x - other.x) <= tolerance and
+                @abs(self.y - other.y) <= tolerance and
+                @abs(self.z - other.z) <= tolerance;
         }
 
         pub fn conjugate(self: Self) Self {

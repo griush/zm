@@ -1,9 +1,15 @@
-const vec = @import("vec.zig");
+const vec = @import("zlg").vec;
 
 /// Axis-aligned bounding box in `dimensions`-dimensional space.
-pub fn AABB(dimensions: comptime_int, Element: type) type {
-    return struct {
-        const V: type = vec.Vec(dimensions, Element);
+pub fn AABB(d: comptime_int, T: type) type {
+    const type_info = @typeInfo(T);
+    comptime switch (type_info) {
+        .float => {},
+        else => @compileError("AABB is not implemented for type " ++ @typeName(T)),
+    };
+
+    return extern struct {
+        const V: type = vec.Vec(d, T);
 
         const Self = @This();
 
@@ -20,7 +26,7 @@ pub fn AABB(dimensions: comptime_int, Element: type) type {
         /// Checks if an AABB intersects with another AABB.
         /// Touching boxes are considered intersecting.
         pub fn intersects(a: Self, b: Self) bool {
-            inline for (0..dimensions) |i| {
+            inline for (0..d) |i| {
                 if (a.max.data[i] < b.min.data[i] or a.min.data[i] > b.max.data[i]) return false;
             }
             return true;
@@ -29,7 +35,7 @@ pub fn AABB(dimensions: comptime_int, Element: type) type {
         /// Returns `true` if `p` is in the AABB.
         /// If `p` is at the edge, returns `true`.
         pub fn containsPoint(self: Self, p: V) bool {
-            inline for (0..dimensions) |i| {
+            inline for (0..d) |i| {
                 if (p.data[i] < self.min.data[i] or p.data[i] > self.max.data[i]) return false;
             }
             return true;

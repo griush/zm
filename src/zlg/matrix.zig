@@ -27,19 +27,6 @@ pub const DepthRange = enum {
 };
 
 /// Matrix of `r` rows and `c` columns.
-///
-/// Conventions:
-/// - Storage is column-major: `data[col][row]`, so `data[j]` is column `j`.
-///   Use `at(row, col)` / `set(row, col, v)` for element access in
-///   mathematical order, and `fromRows` to write a literal the way it reads.
-/// - Vectors are columns, multiplied on the right: `m.mulVec(v)` is `M * v`.
-/// - Transforms therefore compose right to left: `T.mul(R).mul(S)`
-///   scales first, then rotates, then translates.
-/// - Translation lives in the last column (`data[3]`, contiguous).
-///
-/// This matches GLM, and the memory layout GLSL, HLSL (as compiled to SPIR-V
-/// by default), Slang and WGSL expect: matrices can be copied to GPU buffers
-/// as-is, without transposing.
 pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
     if (r < 1 or c < 1) {
         @compileError("Mat of 0 or negative dimension is not allowed");
@@ -51,19 +38,14 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         else => @compileError("Mat is not implemented for type " ++ @typeName(T)),
     };
 
-    return struct {
+    return extern struct {
         const Self = @This();
 
         /// Column-major: `data[col][row]`.
         data: [c][r]T,
 
-        pub fn rows() comptime_int {
-            return r;
-        }
-
-        pub fn cols() comptime_int {
-            return c;
-        }
+        pub const rows = r;
+        pub const cols = c;
 
         /// Builds a matrix from its rows, so literals read in mathematical order.
         pub fn fromRows(m: [r][c]T) Self {
@@ -195,14 +177,14 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         ///
         /// Column `j` of the result is `sum_k self.col[k] * other(k, j)`:
         /// broadcasts and FMAs over contiguous columns, no horizontal adds.
-        pub fn mul(self: Self, other: anytype) Mat(r, @TypeOf(other).cols(), T) {
+        pub fn mul(self: Self, other: anytype) Mat(r, @TypeOf(other).cols, T) {
             comptime {
-                if (c != @TypeOf(other).rows()) {
+                if (c != @TypeOf(other).rows) {
                     @compileError("Cannot multiply matrices: self.cols != other.rows");
                 }
             }
 
-            const oc = @TypeOf(other).cols();
+            const oc = @TypeOf(other).cols;
             const V = @Vector(r, T);
             var result: Mat(r, oc, T) = undefined;
             for (0..oc) |j| {
@@ -236,6 +218,65 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
                 acc = @mulAdd(V, self.data[j], @splat(v.data[j]), acc);
             }
             return .{ .data = acc };
+        }
+
+        /// Applies an affine 4x4 transform to the point `p` (w = 1): rotation,
+        /// scale and translation. The bottom row is ignored and there is no
+        /// divide, so use `projectPoint` for projection matrices.
+        pub fn transformPoint(self: Self, p: vec.Vec(3, T)) vec.Vec(3, T) {
+            comptime assertMat4("transformPoint");
+            const V = @Vector(4, T);
+            var acc: V = self.data[3];
+            inline for (0..3) |j| {
+                acc = @mulAdd(V, self.data[j], @splat(p.data[j]), acc);
+            }
+            return .{ .data = .{ acc[0], acc[1], acc[2] } };
+        }
+
+        /// Applies a 4x4 transform to the direction `v` (w = 0): translation
+        /// is ignored. To transform normals under non-uniform scale, use the
+        /// inverse transpose of the matrix instead.
+        pub fn transformDirection(self: Self, v: vec.Vec(3, T)) vec.Vec(3, T) {
+            comptime assertMat4("transformDirection");
+            const V = @Vector(4, T);
+            var acc: V = @splat(0);
+            inline for (0..3) |j| {
+                acc = @mulAdd(V, self.data[j], @splat(v.data[j]), acc);
+            }
+            return .{ .data = .{ acc[0], acc[1], acc[2] } };
+        }
+
+        /// Applies a 4x4 transform to the point `p` (w = 1) and performs the
+        /// perspective divide. Use it with projection matrices: the result is
+        /// in normalized device coordinates.
+        pub fn projectPoint(self: Self, p: vec.Vec(3, T)) vec.Vec(3, T) {
+            comptime assertMat4("projectPoint");
+            const h = self.mulVec(p.extend(1));
+            return h.resize(3).scale(1 / h.data[3]);
+        }
+
+        /// Matrix of `nr` rows and `nc` columns: the overlapping top-left block
+        /// is copied, the rest comes from the identity. `Mat4.resize(3, 3)` is
+        /// the upper-left 3x3 (rotation and scale), `Mat3.resize(4, 4)` embeds
+        /// a 3x3 into a 4x4 transform with no translation.
+        pub fn resize(self: Self, comptime nr: comptime_int, comptime nc: comptime_int) Mat(nr, nc, T) {
+            var result: Mat(nr, nc, T) = undefined;
+            inline for (0..nc) |j| {
+                inline for (0..nr) |i| {
+                    result.data[j][i] = if (i < r and j < c) self.data[j][i] else if (i == j) 1 else 0;
+                }
+            }
+            return result;
+        }
+
+        /// `true` if every element differs from `other` by at most `tolerance`.
+        pub fn approxEql(self: Self, other: Self, tolerance: T) bool {
+            inline for (0..c) |j| {
+                inline for (0..r) |i| {
+                    if (@abs(self.data[j][i] - other.data[j][i]) > tolerance) return false;
+                }
+            }
+            return true;
         }
 
         /// Returns the sum of the diagonal
@@ -305,6 +346,16 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
 
             const det_val = self.determinant();
             if (det_val == 0) return error.singular;
+
+            if (r == 1) return .{
+                .data = .{
+                    .{1 / self.data[0][0]},
+                },
+            };
+
+            if (r == 4) {
+                return fastInverse(self);
+            }
 
             // inverse = adjugate / det, where adjugate(i, j) = cofactor(j, i)
             var inv: Self = undefined;
@@ -409,7 +460,7 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         }
 
         /// Rotation matrix from Euler angles. Defined for 3x3 and 4x4 matrices.
-        /// `angles` are in sequence order; see `zm.euler` for the conventions.
+        /// `angles` are in sequence order; see `zlg.euler` for the conventions.
         pub fn fromEuler(angles: vec.Vec(3, T), order: EulerOrder, frame: EulerFrame) Self {
             comptime assertRotationSize("fromEuler");
             return Self.fromQuaternion(Quaternion(T).fromEuler(angles, order, frame));
@@ -606,14 +657,118 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
 
             return Self.scaling(v.data[0], v.data[1], v.data[2]);
         }
+
+        /// Translation, rotation and scale of an affine 4x4 transform.
+        pub const TRS = struct {
+            translation: vec.Vec(3, T),
+            rotation: Quaternion(T),
+            scale: vec.Vec(3, T),
+        };
+
+        /// `T * R * S`: scales, then rotates, then translates.
+        /// Same result as `translationVec3(t).mul(fromQuaternion(q)).mul(scalingVec3(s))`,
+        /// without the two matrix products. `rotation` should be normalized.
+        pub fn fromTRS(trs: TRS) Self {
+            comptime assertMat4("fromTRS");
+            var result = Self.fromQuaternion(trs.rotation);
+            inline for (0..3) |j| {
+                inline for (0..3) |i| result.data[j][i] *= trs.scale.data[j];
+            }
+            result.data[3] = trs.translation.extend(1).data;
+            return result;
+        }
+
+        /// Splits an affine 4x4 transform into translation, rotation and scale,
+        /// the inverse of `fromTRS`.
+        ///
+        /// The upper-left 3x3 must be a rotation times a scale, with no shear
+        /// and no zero scale. A mirroring transform (negative determinant) is
+        /// returned with a negative x scale.
+        pub fn decompose(self: Self) TRS {
+            comptime assertMat4("decompose");
+            const a = self.column3(0);
+            const b = self.column3(1);
+            const cc = self.column3(2);
+
+            var s = vec.Vec(3, T){ .data = .{ a.len(), b.len(), cc.len() } };
+            if (a.dot(b.cross(cc)) < 0) s.data[0] = -s.data[0];
+
+            const rot = Mat(3, 3, T).fromCols(.{
+                a.scale(1 / s.data[0]).data,
+                b.scale(1 / s.data[1]).data,
+                cc.scale(1 / s.data[2]).data,
+            });
+            return .{
+                .translation = self.column3(3),
+                .rotation = Quaternion(T).fromMat3(rot),
+                .scale = s,
+            };
+        }
+
+        /// Matrix that transforms normals: the inverse transpose of the upper-left
+        /// 3x3. Defined for 3x3 and 4x4 matrices, returns a 3x3.
+        ///
+        /// Needed when the transform has non-uniform scale; for rotations and
+        /// uniform scale, `transformDirection` already gives the right direction.
+        /// The upper-left 3x3 must be invertible.
+        pub fn normalMatrix(self: Self) Mat(3, 3, T) {
+            comptime assertRotationSize("normalMatrix");
+            // columns a, b, c: inverse(M)^T = [b × c, c × a, a × b] / det
+            const a = self.column3(0);
+            const b = self.column3(1);
+            const cc = self.column3(2);
+            const bc = b.cross(cc);
+            const inv_det = 1 / a.dot(bc);
+            return Mat(3, 3, T).fromCols(.{
+                bc.scale(inv_det).data,
+                cc.cross(a).scale(inv_det).data,
+                a.cross(b).scale(inv_det).data,
+            });
+        }
+
+        /// First 3 elements of column `j`.
+        fn column3(self: Self, comptime j: usize) vec.Vec(3, T) {
+            return .{ .data = self.data[j][0..3].* };
+        }
+
+        /// 2D translation as a 3x3 affine transform (homogeneous 2D).
+        pub fn translation2d(x: T, y: T) Self {
+            comptime assertMat3("translation2d");
+            return Self.fromRows(.{
+                .{ 1, 0, x },
+                .{ 0, 1, y },
+                .{ 0, 0, 1 },
+            });
+        }
+
+        /// 2D scale as a 3x3 affine transform (homogeneous 2D).
+        pub fn scaling2d(x: T, y: T) Self {
+            comptime assertMat3("scaling2d");
+            return Self.fromRows(.{
+                .{ x, 0, 0 },
+                .{ 0, y, 0 },
+                .{ 0, 0, 1 },
+            });
+        }
+
+        /// 2D rotation of `angle` radians, counter-clockwise when +y is up.
+        /// Defined for 2x2 matrices and 3x3 affine transforms (homogeneous 2D).
+        pub fn rotation2d(angle: T) Self {
+            comptime {
+                if (r != c or (r != 2 and r != 3)) @compileError("rotation2d is only defined for 2x2 and 3x3 matrices");
+            }
+            const cos_a = @cos(angle);
+            const sin_a = @sin(angle);
+            return Mat(2, 2, T).fromRows(.{
+                .{ cos_a, -sin_a },
+                .{ sin_a, cos_a },
+            }).resize(r, c);
+        }
+
+        fn assertMat3(comptime name: []const u8) void {
+            if (r != 3 or c != 3) {
+                @compileError(name ++ " is only defined for 3x3 matrices");
+            }
+        }
     };
 }
-
-pub const Mat2f = Mat(2, 2, f32);
-pub const Mat2 = Mat(2, 2, f64);
-
-pub const Mat3f = Mat(3, 3, f32);
-pub const Mat3 = Mat(3, 3, f64);
-
-pub const Mat4f = Mat(4, 4, f32);
-pub const Mat4 = Mat(4, 4, f64);

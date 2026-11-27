@@ -6,7 +6,7 @@ zm is a Zig math package, contains different math modules.
 
 ## Usage
 > [!NOTE]
-> This library is tracking Zig's master branch. Last tested with `0.18.0-dev.1298+4a0817482`.
+> This library is tracking Zig's master branch. Last tested with `0.18.0-dev.1311+3a0e028c5`.
 > It may not compile with newer or older versions.
 
 Run `zig fetch --save git+https://codeberg.org/grius/zm` on the directory of your `build.zig` and `build.zig.zon`.
@@ -25,7 +25,9 @@ const zlg = @import("zlg");
 ```
 
 ### Modules
-- `zlg` - Fast, static, linear algebra, perfect for small matrices, game engines, etc.
+- `zsl` - Scalar math functions.
+- `zlg` - Fast, static, linear algebra.
+- `zgm` - Geometry functions, depends on `zlg`.
 
 ### Example
 See the [demo](/examples/demo.zig), a tour of the whole library. Run it with `zig build demo`.

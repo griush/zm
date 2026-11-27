@@ -9,7 +9,9 @@
 //! on a noisy machine.
 
 const std = @import("std");
+const zsl = @import("zsl");
 const zlg = @import("zlg");
+const zgm = @import("zgm");
 
 const Io = std.Io;
 
@@ -35,7 +37,7 @@ fn Pool(comptime T: type) type {
         mat16: [pool_size]zlg.Mat(16, 16, T),
         quat: [pool_size]zlg.Quaternion(T),
         scalar: [pool_size]T,
-        aabb: [pool_size]zlg.AABB(3, T),
+        aabb: [pool_size]zgm.AABB(3, T),
 
         const Self = @This();
 
@@ -153,6 +155,12 @@ fn Ops(comptime T: type) type {
         fn mat4MultiplyVec(p: *const P, i: usize) zlg.Vec(4, T) {
             return p.mat4[i].mulVec(p.vec4[i]);
         }
+        fn mat4TransformPoint(p: *const P, i: usize) V3 {
+            return p.mat4[i].transformPoint(p.vec3[i]);
+        }
+        fn mat3MultiplyVec(p: *const P, i: usize) V3 {
+            return p.mat3[i].mulVec(p.vec3[i]);
+        }
         fn mat4Transpose(p: *const P, i: usize) M4 {
             return p.mat4[i].transpose();
         }
@@ -210,13 +218,16 @@ fn Ops(comptime T: type) type {
         fn quatFromMat4(p: *const P, i: usize) Q {
             return Q.fromMat4(p.mat4[i]);
         }
+        fn quatRotate(p: *const P, i: usize) V3 {
+            return p.quat[i].rotate(p.vec3[i]);
+        }
         fn quatInverse(p: *const P, i: usize) Q {
             return p.quat[i].inverse();
         }
 
         // geometry
         fn rayAt(p: *const P, i: usize) V3 {
-            return zlg.Ray(T).init(p.vec3[i], p.vec3[nxt(i)]).at(p.scalar[i]);
+            return zgm.Ray(3, T).init(p.vec3[i], p.vec3[nxt(i)]).at(p.scalar[i]);
         }
         fn aabbIntersects(p: *const P, i: usize) bool {
             return p.aabb[i].intersects(p.aabb[nxt(i)]);
@@ -227,10 +238,10 @@ fn Ops(comptime T: type) type {
 
         // scalar helpers
         fn ease(p: *const P, i: usize) T {
-            return zlg.ease(@as(T, 0), @as(T, 1), p.scalar[i], .ease_in_out);
+            return zsl.ease(@as(T, 0), @as(T, 1), p.scalar[i], .ease_in_out);
         }
         fn sigmoid(p: *const P, i: usize) T {
-            return zlg.sigmoid(p.scalar[i]);
+            return zsl.sigmoid(p.scalar[i]);
         }
     };
 }
@@ -251,6 +262,8 @@ const sections = .{
     .{ "matrices", .{
         .{ "Mat4.mul", "mat4Multiply" },
         .{ "Mat4.mulVec", "mat4MultiplyVec" },
+        .{ "Mat4.transformPoint", "mat4TransformPoint" },
+        .{ "Mat3.mulVec", "mat3MultiplyVec" },
         .{ "Mat4.transpose", "mat4Transpose" },
         .{ "Mat3.determinant", "mat3Determinant" },
         .{ "Mat4.determinant", "mat4Determinant" },
@@ -268,6 +281,7 @@ const sections = .{
         .{ "Quaternion.mul", "quatMultiply" },
         .{ "Quaternion.slerp", "quatSlerp" },
         .{ "Quaternion.inverse", "quatInverse" },
+        .{ "Quaternion.rotate", "quatRotate" },
         .{ "Quaternion.fromAxisAngle", "quatFromAxisAngle" },
         .{ "Quaternion.fromEuler", "quatFromEuler" },
         .{ "Quaternion.fromMat4", "quatFromMat4" },
@@ -319,14 +333,24 @@ fn runBatch(comptime T: type, io: Io, out: *Io.Writer, gpa: std.mem.Allocator, r
         var best: u64 = std.math.maxInt(u64);
         for (0..runs) |_| {
             const start = Io.Clock.awake.now(io);
-            for (src, dst) |p, *d| {
-                const h = m.mulVec(.{ .data = .{ p.data[0], p.data[1], p.data[2], 1 } });
-                d.* = .{ .data = .{ h.data[0], h.data[1], h.data[2] } };
-            }
+            for (src, dst) |p, *d| d.* = m.transformPoint(p);
             std.mem.doNotOptimizeAway(dst.ptr);
             best = @min(best, @as(u64, @intCast(start.durationTo(Io.Clock.awake.now(io)).nanoseconds)));
         }
-        try report(out, "Mat4 transform points", batch_size, .{ .best_ns = best });
+        try report(out, "Mat4 transformPoint", batch_size, .{ .best_ns = best });
+    }
+
+    // rotate points by a unit quaternion
+    {
+        const q = zlg.Quaternion(T).fromAxisAngle((V3{ .data = .{ 1, 1, 0 } }).normalize(), 0.3);
+        var best: u64 = std.math.maxInt(u64);
+        for (0..runs) |_| {
+            const start = Io.Clock.awake.now(io);
+            for (src, dst) |p, *d| d.* = q.rotate(p);
+            std.mem.doNotOptimizeAway(dst.ptr);
+            best = @min(best, @as(u64, @intCast(start.durationTo(Io.Clock.awake.now(io)).nanoseconds)));
+        }
+        try report(out, "Quaternion.rotate", batch_size, .{ .best_ns = best });
     }
 
     // axpy-style update: x += v * dt (explicit Euler integration step)
