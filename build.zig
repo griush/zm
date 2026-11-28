@@ -78,4 +78,21 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(example);
     example_step.dependOn(&b.addRunArtifact(example).step);
+
+    // sandbox executable
+    const sandbox_step = b.step("sb", "Run the sandbox");
+    const sandbox = b.addExecutable(.{
+        .name = "zm-sb",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("test/sandbox.zig"),
+            .target = target,
+            .imports = &.{
+                .{ .name = "zsl", .module = zsl },
+                .{ .name = "zlg", .module = zlg },
+                .{ .name = "zgm", .module = zgm },
+            },
+        }),
+    });
+    b.installArtifact(sandbox);
+    sandbox_step.dependOn(&b.addRunArtifact(sandbox).step);
 }
