@@ -6,8 +6,8 @@ zm is a Zig math package, contains different math modules.
 
 ## Usage
 > [!NOTE]
-> This library is tracking Zig's master branch. Last tested with `0.18.0-dev.1311+3a0e028c5`.
-> It may not compile with newer or older versions.
+> `zm` tracks Zig's master branch. Last tested with `0.18.0-dev.1311+3a0e028c5`.
+> For compatibility versions, take a look at older branches for your version. These are not updated.
 
 Run `zig fetch --save git+https://codeberg.org/grius/zm` on the directory of your `build.zig` and `build.zig.zon`.
 
