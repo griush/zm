@@ -3,7 +3,7 @@
     .version = "0.6.0",
     .fingerprint = 0xa70a9e6659feb570, // Changing this has security and trust implications.
 
-    .minimum_zig_version = "0.18.0-dev.1311+3a0e028c5",
+    .minimum_zig_version = "0.18.0-dev.1452+1261d08ff",
 
     .dependencies = .{},
 
