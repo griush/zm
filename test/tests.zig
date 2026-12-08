@@ -397,6 +397,68 @@ test "Mat.fastInverse matches the generic inverse" {
 }
 
 // ---------------------------------------------------------------------------
+// matrix: LU factorization and linear solve
+// ---------------------------------------------------------------------------
+
+test "Mat.solve 3x3 with a known solution" {
+    const a = zlg.Mat3.fromRows(.{ .{ 2, -1, 0 }, .{ -1, 3, -1 }, .{ 0, -1, 2 } });
+    const x = zlg.Vec3{ .data = .{ 1, 2, 3 } };
+    try expectVecApprox(x, try a.solve(a.mulVec(x)), tol64);
+}
+
+test "Mat.solve needs pivoting (zero on the diagonal)" {
+    const a = zlg.Mat3.fromRows(.{ .{ 0, 2, 1 }, .{ 1, 0, 0 }, .{ 3, 1, 4 } });
+    const x = zlg.Vec3{ .data = .{ -1, 0.5, 2 } };
+    try expectVecApprox(x, try a.solve(a.mulVec(x)), tol64);
+}
+
+test "Mat.solve 1x1, 6x6 and f32" {
+    const one = zlg.Mat(1, 1, f64).fromRows(.{.{4}});
+    try expectVecApprox(zlg.Vec(1, f64){ .data = .{2.5} }, try one.solve(.{ .data = .{10} }), tol64);
+
+    const a = zlg.Mat(6, 6, f64).fromRows(.{
+        .{ 4, 1, 0, 2, 0, 1 },
+        .{ 1, 5, 1, 0, 3, 0 },
+        .{ 0, 1, 6, 1, 0, 2 },
+        .{ 2, 0, 1, 7, 1, 0 },
+        .{ 0, 3, 0, 1, 8, 1 },
+        .{ 1, 0, 2, 0, 1, 9 },
+    });
+    const x = zlg.Vec(6, f64){ .data = .{ 1, -2, 3, -4, 5, -6 } };
+    try expectVecApprox(x, try a.solve(a.mulVec(x)), 1e-10);
+
+    const af = zlg.Mat3f.fromRows(.{ .{ 1, 2, 3 }, .{ 0, 1, 4 }, .{ 5, 6, 0 } });
+    const xf = zlg.Vec3f{ .data = .{ 1, 1, 1 } };
+    try expectVecApprox(xf, try af.solve(af.mulVec(xf)), tol32);
+}
+
+test "Mat.LU reuses one factorization for several right-hand sides" {
+    const a = zlg.Mat4.fromRows(.{ .{ 2, 0, 1, 3 }, .{ 1, 3, 0, 2 }, .{ 0, 1, 4, 1 }, .{ 1, 2, 1, 5 } });
+    const f = try a.lu();
+    for ([_]zlg.Vec4{
+        .{ .data = .{ 1, 0, 0, 0 } },
+        .{ .data = .{ 0, 1, 0, 0 } },
+        .{ .data = .{ 3, -1, 2, 7 } },
+    }) |x| {
+        try expectVecApprox(x, f.solve(a.mulVec(x)), tol64);
+    }
+}
+
+test "Mat.LU.determinant matches the Laplace determinant" {
+    const a = zlg.Mat4.fromRows(.{ .{ 2, 0, 1, 3 }, .{ 1, 3, 0, 2 }, .{ 0, 1, 4, 1 }, .{ 1, 2, 1, 5 } });
+    try testing.expectApproxEqAbs(a.determinant(), (try a.lu()).determinant(), tol64);
+
+    // odd number of row swaps flips the sign
+    const swapped = zlg.Mat3.fromRows(.{ .{ 0, 1, 0 }, .{ 1, 0, 0 }, .{ 0, 0, 1 } });
+    try testing.expectApproxEqAbs(@as(f64, -1), (try swapped.lu()).determinant(), tol64);
+}
+
+test "Mat.solve of a singular matrix returns error.singular" {
+    const a = zlg.Mat3.fromRows(.{ .{ 1, 2, 3 }, .{ 2, 4, 6 }, .{ 0, 0, 1 } });
+    try testing.expectError(error.singular, a.solve(zlg.Vec3.zero()));
+}
+
+// ---------------------------------------------------------------------------
 // matrix: 3D transforms
 // ---------------------------------------------------------------------------
 

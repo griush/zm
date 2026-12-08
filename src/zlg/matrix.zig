@@ -436,6 +436,90 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return result;
         }
 
+        /// LU factorization with partial pivoting: `P * A = L * U`.
+        /// Factor once with `Mat.lu`, then `solve` as many right-hand sides as needed.
+        pub const LU = struct {
+            /// L and U packed in one matrix: L strictly below the diagonal
+            /// (its unit diagonal is implied), U on and above it.
+            factors: Self,
+            /// Row `i` of `P * A` is row `perm[i]` of `A`.
+            perm: [r]usize,
+            /// Parity of the permutation: +1 for an even number of row swaps, -1 for odd.
+            sign: T,
+
+            /// Solves `A * x = b` by forward and back substitution. O(n²).
+            pub fn solve(self: LU, b: vec.Vec(r, T)) vec.Vec(r, T) {
+                const m = self.factors.data;
+                var x: vec.Vec(r, T) = undefined;
+                for (0..r) |i| x.data[i] = b.data[self.perm[i]];
+
+                // L * y = P * b (unit lower triangular), column by column
+                for (0..r) |k| {
+                    for (k + 1..r) |i| x.data[i] -= m[k][i] * x.data[k];
+                }
+                // U * x = y, column by column from the last
+                var k: usize = r;
+                while (k > 0) {
+                    k -= 1;
+                    x.data[k] /= m[k][k];
+                    for (0..k) |i| x.data[i] -= m[k][i] * x.data[k];
+                }
+                return x;
+            }
+
+            /// Determinant of `A`: the product of U's diagonal, times the permutation sign. O(n).
+            pub fn determinant(self: LU) T {
+                var det = self.sign;
+                for (0..r) |i| det *= self.factors.data[i][i];
+                return det;
+            }
+        };
+
+        /// LU factorization with partial pivoting (Doolittle). O(n³).
+        /// Returns `error.singular` if a pivot is exactly zero.
+        pub fn lu(self: Self) error{singular}!LU {
+            comptime {
+                if (r != c) {
+                    @compileError("lu is only defined for square matrices");
+                }
+            }
+
+            var result: LU = .{ .factors = self, .perm = undefined, .sign = 1 };
+            const m = &result.factors.data;
+            for (0..r) |i| result.perm[i] = i;
+
+            for (0..r) |k| {
+                // pivot: largest magnitude in column k, at or below the diagonal
+                var p = k;
+                for (k + 1..r) |i| {
+                    if (@abs(m[k][i]) > @abs(m[k][p])) p = i;
+                }
+                if (m[k][p] == 0) return error.singular;
+
+                if (p != k) {
+                    for (0..c) |j| std.mem.swap(T, &m[j][k], &m[j][p]);
+                    std.mem.swap(usize, &result.perm[k], &result.perm[p]);
+                    result.sign = -result.sign;
+                }
+
+                // multipliers of L, then the Schur complement update,
+                // column by column so the inner loop is contiguous
+                const inv_pivot = 1 / m[k][k];
+                for (k + 1..r) |i| m[k][i] *= inv_pivot;
+                for (k + 1..c) |j| {
+                    const ukj = m[j][k];
+                    for (k + 1..r) |i| m[j][i] -= m[k][i] * ukj;
+                }
+            }
+            return result;
+        }
+
+        /// Solves `self * x = b`. Shorthand for `(try self.lu()).solve(b)`;
+        /// to solve several right-hand sides with the same matrix, keep the `LU`.
+        pub fn solve(self: Self, b: vec.Vec(r, T)) error{singular}!vec.Vec(r, T) {
+            return (try self.lu()).solve(b);
+        }
+
         /// Rotation matrix from a quaternion. Defined for 3x3 and 4x4 matrices.
         /// `q` should be normalized.
         pub fn fromQuaternion(q: Quaternion(T)) Self {
