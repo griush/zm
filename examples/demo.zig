@@ -80,15 +80,33 @@ pub fn main() !void {
     printMat("A", a);
     print("  det(A) = {d:.4}, trace(A) = {d:.4}\n", .{ a.determinant(), a.trace() });
 
-    // solve A x = b
+    // solve A x = b directly: LU factorization + substitution, no inverse needed
     const b = zlg.Vec3{ .data = .{ 11, -16, 17 } };
-    const a_inv = try a.inverse();
-    const x = a_inv.mulVec(b);
+    const x = try a.solve(b);
     printVec("solution of A x = (11, -16, 17)", x);
     printVec("check A x", a.mulVec(x));
 
+    // same A, several right-hand sides: factor once (O(n³)), then each solve is O(n²)
+    const a_lu = try a.lu();
+    for ([_]zlg.Vec3{ .{ .data = .{ 1, 0, 0 } }, .{ .data = .{ 3, 0, -3 } } }) |rhs| {
+        printVec("LU.solve", a_lu.solve(rhs));
+    }
+    print("  LU.determinant = {d:.4} (same as det(A))\n", .{a_lu.determinant()});
+
     const singular = zlg.Mat2.fromRows(.{ .{ 1, 2 }, .{ 2, 4 } });
+    if (singular.solve(b.resize(2))) |_| {} else |err| print("  solve with a singular matrix -> error.{s}\n", .{@errorName(err)});
     if (singular.inverse()) |_| {} else |err| print("  inverse of a singular matrix -> error.{s}\n", .{@errorName(err)});
+
+    // any size: from 6x6 up, determinant and inverse use LU (O(n³) instead of O(n!))
+    var big = zlg.Mat(10, 10, f64).identity();
+    for (0..10) |i| for (0..10) |j| {
+        big.data[j][i] += 1.0 / @as(f64, @floatFromInt(i + j + 2));
+    };
+    const big_inv = try big.inverse();
+    print("  10x10: det = {d:.6}, |A A^-1 - I| < 1e-12: {}\n", .{
+        big.determinant(),
+        big.mul(big_inv).approxEql(zlg.Mat(10, 10, f64).identity(), 1e-12),
+    });
 
     // non-square matrices
     const m23 = zlg.Mat(2, 3, f64).fromRows(.{ .{ 1, 2, 3 }, .{ 4, 5, 6 } });

@@ -294,7 +294,12 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return result;
         }
 
-        /// Recursive Laplace expansion along the first column. O(N!)
+        /// Smallest size that uses LU in `determinant` and `inverse`. Below it the
+        /// unrolled Laplace / cofactor code is faster (see `zig build benchmark`).
+        const lu_min_size = 6;
+
+        /// Determinant. Laplace expansion (O(n!), fully unrolled) below
+        /// `lu_min_size`, LU factorization (O(n³)) from there on.
         pub fn determinant(self: Self) T {
             comptime {
                 if (r != c) {
@@ -302,7 +307,10 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
                 }
             }
 
-            if (r == 1) {
+            if (r >= lu_min_size) {
+                const f = self.lu() catch return 0;
+                return f.determinant();
+            } else if (r == 1) {
                 return self.data[0][0];
             } else if (r == 2) {
                 return self.data[0][0] * self.data[1][1] -
@@ -336,12 +344,18 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             return result;
         }
 
-        /// generic inverse
-        pub fn inverse(self: Self) !Self {
+        /// Inverse. Returns `error.singular` if the matrix has no inverse.
+        /// Uses `fastInverse` for 4x4, the adjugate below `lu_min_size`, and LU
+        /// factorization (O(n³)) from there on.
+        pub fn inverse(self: Self) error{singular}!Self {
             comptime {
                 if (r != c) {
                     @compileError("inverse is only defined for square matrices");
                 }
+            }
+
+            if (r >= lu_min_size) {
+                return (try self.lu()).inverse();
             }
 
             const det_val = self.determinant();
@@ -472,6 +486,18 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
                 var det = self.sign;
                 for (0..r) |i| det *= self.factors.data[i][i];
                 return det;
+            }
+
+            /// Inverse of `A`: column `j` is the solution of `A * x = e_j`. O(n³).
+            /// To compute `A⁻¹ * b`, `solve(b)` is faster and more accurate.
+            pub fn inverse(self: LU) Self {
+                var inv: Self = undefined;
+                for (0..r) |j| {
+                    var e = vec.Vec(r, T).zero();
+                    e.data[j] = 1;
+                    inv.data[j] = self.solve(e).data;
+                }
+                return inv;
             }
         };
 

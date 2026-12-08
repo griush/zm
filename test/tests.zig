@@ -453,6 +453,66 @@ test "Mat.LU.determinant matches the Laplace determinant" {
     try testing.expectApproxEqAbs(@as(f64, -1), (try swapped.lu()).determinant(), tol64);
 }
 
+fn testMat(comptime n: usize) zlg.Mat(n, n, f64) {
+    // deterministic, well-conditioned (diagonally dominant), not symmetric
+    var m: zlg.Mat(n, n, f64) = undefined;
+    for (0..n) |j| for (0..n) |i| {
+        m.data[j][i] = @as(f64, @floatFromInt((i * 7 + j * 3) % 11)) / 11 - 0.5;
+    };
+    for (0..n) |d| m.data[d][d] += @floatFromInt(n);
+    return m;
+}
+
+test "Mat.LU.inverse matches the adjugate inverse (sizes 2 to 5)" {
+    inline for (2..6) |n| {
+        const m = testMat(n);
+        try expectMatApprox(try m.inverse(), (try m.lu()).inverse(), 1e-12);
+        try testing.expectApproxEqRel(m.determinant(), (try m.lu()).determinant(), 1e-12);
+    }
+}
+
+test "Mat.inverse and determinant use LU from 6x6 up" {
+    inline for (.{ 6, 7, 8, 12, 20 }) |n| {
+        const M = zlg.Mat(n, n, f64);
+        const m = testMat(n);
+        try expectMatApprox(M.identity(), m.mul(try m.inverse()), 1e-12);
+        try expectMatApprox(M.identity(), (try m.inverse()).mul(m), 1e-12);
+        // det(A) det(A⁻¹) = 1
+        try testing.expectApproxEqRel(@as(f64, 1), m.determinant() * (try m.inverse()).determinant(), 1e-12);
+    }
+}
+
+test "Mat.determinant 6x6: permuted triangular, row swap sign, det(AB)" {
+    // upper triangular with diagonal 1..6 (det 720), rows 0 and 5 swapped (det -720)
+    const m = zlg.Mat(6, 6, f64).fromRows(.{
+        .{ 0, 0, 0, 0, 0, 6 },
+        .{ 0, 2, 1, 3, 1, 2 },
+        .{ 0, 0, 3, 2, 5, 1 },
+        .{ 0, 0, 0, 4, 1, 7 },
+        .{ 0, 0, 0, 0, 5, 3 },
+        .{ 1, 4, 2, 1, 3, 9 },
+    });
+    try testing.expectApproxEqAbs(@as(f64, -720), m.determinant(), 1e-9);
+
+    const a = testMat(6);
+    const b = testMat(6).transpose();
+    try testing.expectApproxEqRel(a.determinant() * b.determinant(), a.mul(b).determinant(), 1e-12);
+}
+
+test "Mat.inverse/determinant of a singular 6x6" {
+    // a zero column stays exactly zero through elimination: exact zero pivot
+    var z = testMat(6);
+    z.data[4] = @splat(0);
+    try testing.expectEqual(@as(f64, 0), z.determinant());
+    try testing.expectError(error.singular, z.inverse());
+
+    // two equal columns: rounding leaves a tiny pivot instead of an exact zero,
+    // so the determinant is only ~0 (and `inverse` does not report singular)
+    var m = testMat(6);
+    m.data[4] = m.data[1];
+    try testing.expectApproxEqAbs(@as(f64, 0), m.determinant(), 1e-9);
+}
+
 test "Mat.solve of a singular matrix returns error.singular" {
     const a = zlg.Mat3.fromRows(.{ .{ 1, 2, 3 }, .{ 2, 4, 6 }, .{ 0, 0, 1 } });
     try testing.expectError(error.singular, a.solve(zlg.Vec3.zero()));

@@ -34,7 +34,14 @@ fn Pool(comptime T: type) type {
         vec4: [pool_size]zlg.Vec(4, T),
         mat3: [pool_size]zlg.Mat(3, 3, T),
         mat4: [pool_size]zlg.Mat(4, 4, T),
+        mat8: [pool_size]zlg.Mat(8, 8, T),
         mat16: [pool_size]zlg.Mat(16, 16, T),
+        /// LU factorizations of `mat4`, `mat8` and `mat16`, for the prefactored solves
+        lu4: [pool_size]zlg.Mat(4, 4, T).LU,
+        lu8: [pool_size]zlg.Mat(8, 8, T).LU,
+        lu16: [pool_size]zlg.Mat(16, 16, T).LU,
+        vec8: [pool_size]zlg.Vec(8, T),
+        vec16: [pool_size]zlg.Vec(16, T),
         quat: [pool_size]zlg.Quaternion(T),
         scalar: [pool_size]T,
         aabb: [pool_size]zgm.AABB(3, T),
@@ -56,9 +63,20 @@ fn Pool(comptime T: type) type {
                 // make the 4x4 matrices diagonally dominant so they are invertible
                 inline for (0..4) |d| self.mat4[i].data[d][d] += 8;
 
+                inline for (0..8) |r| inline for (0..8) |c| {
+                    self.mat8[i].data[c][r] = num(rand);
+                };
                 inline for (0..16) |r| inline for (0..16) |c| {
                     self.mat16[i].data[c][r] = num(rand);
                 };
+                // diagonally dominant too, so they are invertible and well conditioned
+                inline for (0..8) |d| self.mat8[i].data[d][d] += 16;
+                inline for (0..16) |d| self.mat16[i].data[d][d] += 32;
+                inline for (0..8) |k| self.vec8[i].data[k] = num(rand);
+                inline for (0..16) |k| self.vec16[i].data[k] = num(rand);
+                self.lu4[i] = self.mat4[i].lu() catch unreachable;
+                self.lu8[i] = self.mat8[i].lu() catch unreachable;
+                self.lu16[i] = self.mat16[i].lu() catch unreachable;
 
                 self.quat[i] = zlg.Quaternion(T).init(num(rand), num(rand), num(rand), num(rand)).normalize();
                 self.scalar[i] = rand.float(T);
@@ -78,15 +96,15 @@ const Result = struct {
     best_ns: u64,
 };
 
-/// Runs `op(pool, i)` for `iterations` different indices, `runs` times, and returns the best time.
-fn measure(io: Io, pool: anytype, comptime op: anytype) Result {
+/// Runs `op(pool, i)` for `iters` different indices, `runs` times, and returns the best time.
+fn measure(io: Io, pool: anytype, iters: usize, comptime op: anytype) Result {
     var best: u64 = std.math.maxInt(u64);
     // warm-up (caches, branch predictors, CPU frequency)
-    for (0..iterations / 8) |k| std.mem.doNotOptimizeAway(op(pool, k & (pool_size - 1)));
+    for (0..iters / 8) |k| std.mem.doNotOptimizeAway(op(pool, k & (pool_size - 1)));
 
     for (0..runs) |_| {
         const start = Io.Clock.awake.now(io);
-        for (0..iterations) |k| {
+        for (0..iters) |k| {
             std.mem.doNotOptimizeAway(op(pool, k & (pool_size - 1)));
         }
         const end = Io.Clock.awake.now(io);
@@ -107,6 +125,7 @@ fn Ops(comptime T: type) type {
     const P = Pool(T);
     const V3 = zlg.Vec(3, T);
     const M4 = zlg.Mat(4, 4, T);
+    const M8 = zlg.Mat(8, 8, T);
     const M16 = zlg.Mat(16, 16, T);
     const Q = zlg.Quaternion(T);
     const nxt = struct {
@@ -195,6 +214,39 @@ fn Ops(comptime T: type) type {
                 .mul(M4.fromQuaternion(p.quat[i]))
                 .mul(M4.scalingVec3(p.vec3[nxt(i)]));
         }
+        fn mat4Solve(p: *const P, i: usize) zlg.Vec(4, T) {
+            return p.mat4[i].solve(p.vec4[i]) catch p.vec4[i];
+        }
+        fn mat4LuSolve(p: *const P, i: usize) zlg.Vec(4, T) {
+            return p.lu4[i].solve(p.vec4[i]);
+        }
+        fn mat8Determinant(p: *const P, i: usize) T {
+            return p.mat8[i].determinant();
+        }
+        fn mat8Inverse(p: *const P, i: usize) M8 {
+            return p.mat8[i].inverse() catch M8.identity();
+        }
+        fn mat8Lu(p: *const P, i: usize) M8.LU {
+            return p.mat8[i].lu() catch p.lu8[i];
+        }
+        fn mat8Solve(p: *const P, i: usize) zlg.Vec(8, T) {
+            return p.mat8[i].solve(p.vec8[i]) catch p.vec8[i];
+        }
+        fn mat8LuSolve(p: *const P, i: usize) zlg.Vec(8, T) {
+            return p.lu8[i].solve(p.vec8[i]);
+        }
+        fn mat16Determinant(p: *const P, i: usize) T {
+            return p.mat16[i].determinant();
+        }
+        fn mat16Inverse(p: *const P, i: usize) M16 {
+            return p.mat16[i].inverse() catch M16.identity();
+        }
+        fn mat16Solve(p: *const P, i: usize) zlg.Vec(16, T) {
+            return p.mat16[i].solve(p.vec16[i]) catch p.vec16[i];
+        }
+        fn mat16LuSolve(p: *const P, i: usize) zlg.Vec(16, T) {
+            return p.lu16[i].solve(p.vec16[i]);
+        }
         fn mat16Multiply(p: *const P, i: usize) M16 {
             return p.mat16[i].mul(p.mat16[nxt(i)]);
         }
@@ -277,6 +329,20 @@ const sections = .{
         .{ "Mat16.mul", "mat16Multiply" },
         .{ "Mat16.transpose", "mat16Transpose" },
     } },
+    // heavier ops: third field is the number of operations per run
+    .{ "linear systems (LU)", .{
+        .{ "Mat4.solve (factor + solve)", "mat4Solve" },
+        .{ "Mat4 LU.solve (prefactored)", "mat4LuSolve" },
+        .{ "Mat8.determinant (LU)", "mat8Determinant", 1 << 18 },
+        .{ "Mat8.inverse (LU)", "mat8Inverse", 1 << 16 },
+        .{ "Mat8.lu", "mat8Lu", 1 << 18 },
+        .{ "Mat8.solve (factor + solve)", "mat8Solve", 1 << 18 },
+        .{ "Mat8 LU.solve (prefactored)", "mat8LuSolve" },
+        .{ "Mat16.determinant (LU)", "mat16Determinant", 1 << 16 },
+        .{ "Mat16.inverse (LU)", "mat16Inverse", 1 << 14 },
+        .{ "Mat16.solve (factor + solve)", "mat16Solve", 1 << 16 },
+        .{ "Mat16 LU.solve (prefactored)", "mat16LuSolve", 1 << 18 },
+    } },
     .{ "quaternions", .{
         .{ "Quaternion.mul", "quatMultiply" },
         .{ "Quaternion.slerp", "quatSlerp" },
@@ -303,8 +369,9 @@ fn runOps(comptime T: type, io: Io, out: *Io.Writer, pool: *const Pool(T)) !void
     inline for (sections) |section| {
         try out.print(" {s}\n", .{section[0]});
         inline for (section[1]) |case| {
-            const r = measure(io, pool, @field(O, case[1]));
-            try report(out, case[0], iterations, r);
+            const iters = if (case.len > 2) case[2] else iterations;
+            const r = measure(io, pool, iters, @field(O, case[1]));
+            try report(out, case[0], iters, r);
         }
         try out.flush();
     }
