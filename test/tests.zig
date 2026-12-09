@@ -307,6 +307,40 @@ test "Mat.mul of non-square matrices" {
     try expectMatApprox(ab.transpose(), b.transpose().mul(a.transpose()), tol64);
 }
 
+test "Mat.mul and mulInto match a naive triple loop, blocked and leftover columns" {
+    // `mul` computes result columns in blocks sized for the target's vectors;
+    // these shapes give full blocks plus a leftover block on AVX2 and narrower
+    // targets (e.g. 16x16 * 16x3 in f64: one block of 2 and a leftover 1).
+    const shapes = .{
+        .{ f32, 16, 16, 16 }, .{ f64, 16, 16, 16 },
+        .{ f64, 16, 16, 3 },  .{ f32, 9, 5, 6 },
+        .{ f32, 3, 7, 5 },    .{ f64, 5, 1, 9 },
+    };
+    var prng = std.Random.DefaultPrng.init(42);
+    const rand = prng.random();
+    inline for (shapes) |s| {
+        const T, const n, const m, const p = s;
+        var a: zlg.Mat(n, m, T) = undefined;
+        var b: zlg.Mat(m, p, T) = undefined;
+        for (&a.data) |*col| for (col) |*e| {
+            e.* = rand.float(T) * 2 - 1;
+        };
+        for (&b.data) |*col| for (col) |*e| {
+            e.* = rand.float(T) * 2 - 1;
+        };
+        var expected: zlg.Mat(n, p, T) = undefined;
+        for (0..n) |i| for (0..p) |j| {
+            var sum: T = 0;
+            for (0..m) |k| sum += a.data[k][i] * b.data[j][k];
+            expected.data[j][i] = sum;
+        };
+        try expectMatApprox(expected, a.mul(b), if (T == f64) tol64 else tol32);
+        var into: zlg.Mat(n, p, T) = undefined;
+        a.mulInto(&b, &into);
+        try expectMatApprox(a.mul(b), into, 0);
+    }
+}
+
 test "Mat.mulVec" {
     const m = zlg.Mat(2, 3, f32).fromRows(.{ .{ 1, 0, 2 }, .{ -1, 3, 1 } });
     const v = zlg.Vec3f{ .data = .{ 3, 2, 1 } };

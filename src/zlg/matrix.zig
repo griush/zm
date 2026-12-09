@@ -177,25 +177,63 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
         ///
         /// Column `j` of the result is `sum_k self.col[k] * other(k, j)`:
         /// broadcasts and FMAs over contiguous columns, no horizontal adds.
+        /// Result columns are computed in blocks (see `mul_block`), so each
+        /// column of `self` is loaded once per block and the block's
+        /// accumulators are independent: the FMAs overlap instead of each
+        /// waiting for the previous one.
+        ///
+        /// For large matrices (e.g. 16x16) prefer `mulInto`: passing and
+        /// returning them by value copies them, which can cost as much as the product.
         pub fn mul(self: Self, other: anytype) Mat(r, @TypeOf(other).cols, T) {
+            var result: Mat(r, @TypeOf(other).cols, T) = undefined;
+            self.mulInto(&other, &result);
+            return result;
+        }
+
+        /// Matrix product `self * other.*`, written to `out`, with no copies of
+        /// the operands: the fast path for large matrices. `other` is a pointer
+        /// to any `Mat(c, k, T)` and `out` a `*Mat(r, k, T)`.
+        /// `out` must not alias `self` or `other` (checked in Debug and ReleaseSafe).
+        pub fn mulInto(self: *const Self, other: anytype, out: *Mat(r, @typeInfo(@TypeOf(other)).pointer.child.cols, T)) void {
+            const Other = @typeInfo(@TypeOf(other)).pointer.child;
             comptime {
-                if (c != @TypeOf(other).rows) {
+                if (c != Other.rows) {
                     @compileError("Cannot multiply matrices: self.cols != other.rows");
                 }
             }
-
-            const oc = @TypeOf(other).cols;
-            const V = @Vector(r, T);
-            var result: Mat(r, oc, T) = undefined;
-            for (0..oc) |j| {
-                var acc: V = @splat(0);
-                for (0..c) |k| {
-                    const acol: V = self.data[k]; // array -> vector
-                    acc = @mulAdd(V, acol, @splat(other.data[j][k]), acc);
-                }
-                result.data[j] = acc; // vector -> array
+            // addresses are only known at runtime; `mul` also runs at comptime
+            if (std.debug.runtime_safety and !@inComptime() and
+                (@intFromPtr(out) == @intFromPtr(self) or @intFromPtr(out) == @intFromPtr(other)))
+            {
+                @panic("mulInto: out must not alias self or other");
             }
-            return result;
+
+            const oc = Other.cols;
+            const nb = @min(oc, mul_block);
+            for (0..oc / nb) |b| mulColumns(nb, self, other, out, b * nb);
+            if (oc % nb != 0) mulColumns(oc % nb, self, other, out, oc - oc % nb);
+        }
+
+        /// Result columns per block in `mul`: about 8 vector registers of
+        /// accumulators, enough to hide FMA latency and few enough to leave
+        /// registers for the loaded column. 4 for `Mat16f`, 2 for `Mat16` on AVX2.
+        const mul_block = blk: {
+            const lanes = std.simd.suggestVectorLength(T) orelse 1;
+            const regs_per_col = (r + lanes - 1) / lanes;
+            break :blk @max(1, 8 / regs_per_col);
+        };
+
+        /// Columns `j0 .. j0 + n` of `self * other` into `result`.
+        inline fn mulColumns(comptime n: comptime_int, self: *const Self, other: anytype, result: anytype, j0: usize) void {
+            const V = @Vector(r, T);
+            var acc: [n]V = @splat(@splat(0));
+            for (0..c) |k| {
+                const acol: V = self.data[k]; // array -> vector, once for the whole block
+                inline for (0..n) |b| {
+                    acc[b] = @mulAdd(V, acol, @splat(other.data[j0 + b][k]), acc[b]);
+                }
+            }
+            inline for (0..n) |b| result.data[j0 + b] = acc[b]; // vector -> array
         }
 
         /// `self = self * other`. Only for square matrices, so the type is preserved.

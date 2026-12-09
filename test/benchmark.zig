@@ -250,6 +250,14 @@ fn Ops(comptime T: type) type {
         fn mat16Multiply(p: *const P, i: usize) M16 {
             return p.mat16[i].mul(p.mat16[nxt(i)]);
         }
+        /// `mulInto` writes to `out`; returning a pointer to it (not a copy)
+        /// keeps the stores from being optimized away without measuring a copy.
+        fn mat16MultiplyInto(p: *const P, i: usize) *const M16 {
+            const out = &mul_into_out[i & 1];
+            p.mat16[i].mulInto(&p.mat16[nxt(i)], out);
+            return out;
+        }
+        var mul_into_out: [2]M16 = undefined;
         fn mat16Transpose(p: *const P, i: usize) M16 {
             return p.mat16[i].transpose();
         }
@@ -327,6 +335,7 @@ const sections = .{
         .{ "Mat4.perspectiveRH", "mat4PerspectiveRH" },
         .{ "Mat4 T*R*S model matrix", "mat4Trs" },
         .{ "Mat16.mul", "mat16Multiply" },
+        .{ "Mat16.mulInto", "mat16MultiplyInto" },
         .{ "Mat16.transpose", "mat16Transpose" },
     } },
     // heavier ops: third field is the number of operations per run
