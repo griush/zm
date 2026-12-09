@@ -15,6 +15,12 @@ const EulerFrame = euler.EulerFrame;
 ///
 /// Rotations follow the same convention as `Mat.rotation`: the math is the
 /// same in right- and left-handed coordinate systems.
+///
+/// JPL / Shuster quaternions (common in spacecraft attitude software) store
+/// the scalar last, `[q1, q2, q3, q4]`, and use a flipped product: JPL
+/// `q ⊗ p` has the components of Hamilton `p * q`, and JPL's matrix `C(q̄)`
+/// is the transpose of Hamilton's. Convert at the boundary with `fromJpl` and
+/// `toJpl`; then JPL formulas keep their order, see `fromJpl`.
 pub fn Quaternion(comptime T: type) type {
     const type_info = @typeInfo(T);
     switch (type_info) {
@@ -347,6 +353,27 @@ pub fn Quaternion(comptime T: type) type {
 
         pub fn conjugate(self: Self) Self {
             return Self.init(self.w, -self.x, -self.y, -self.z);
+        }
+
+        /// From a JPL / Shuster quaternion `[q1, q2, q3, q4]` (scalar last).
+        ///
+        /// The result is the quaternion with the same matrix: `Mat.fromQuaternion`
+        /// of it equals JPL's `C(q̄)`, so `rotate` applies `C(q̄)`. JPL products
+        /// keep their order: `fromJpl(a ⊗ b) == fromJpl(a).mul(fromJpl(b))`.
+        ///
+        /// Frames: for a JPL attitude `ᴮ_W q̄`, `fromJpl` gives the transform of
+        /// world coordinates into body coordinates. The same four numbers read
+        /// with `init(q4, q1, q2, q3)` give the body's orientation in the world
+        /// (its `rotate` maps body coordinates to world): the conjugate rotation.
+        pub fn fromJpl(q: [4]T) Self {
+            return Self.init(q[3], -q[0], -q[1], -q[2]);
+        }
+
+        /// To a JPL / Shuster quaternion `[q1, q2, q3, q4]` (scalar last).
+        /// The inverse of `fromJpl`. The sign is kept as is (`q` and `-q` are the
+        /// same rotation), so negate the result if you need `q4 >= 0`.
+        pub fn toJpl(self: Self) [4]T {
+            return .{ -self.x, -self.y, -self.z, self.w };
         }
 
         /// Multiplicative inverse. For unit quaternions this equals `conjugate`,

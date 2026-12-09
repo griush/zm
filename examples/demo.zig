@@ -165,6 +165,14 @@ pub fn main() !void {
     printQuat("zxz (0.5, 0.4, 0.3)", zlg.Quat.fromEuler(.{ .data = .{ 0.5, 0.4, 0.3 } }, .zxz, .intrinsic));
     printQuat("q * q^-1", q_euler.mul(q_euler.inverse()));
 
+    // JPL / Shuster quaternion [q1, q2, q3, q4] (scalar last, flipped product), as in
+    // spacecraft attitude software: a frame turned +90deg about z. fromJpl gives the
+    // quaternion with the same matrix C(q), so rotate maps world coordinates to the frame.
+    const h = @sqrt(0.5);
+    const q_jpl = zlg.Quat.fromJpl(.{ 0, 0, h, h });
+    printQuat("fromJpl [0, 0, sin45, cos45]", q_jpl);
+    printVec("world x in the turned frame", q_jpl.rotate(right));
+
     const q_from_mat = zlg.Quat.fromMat4(rotation);
     printQuat("from Ry(90deg) matrix", q_from_mat);
 

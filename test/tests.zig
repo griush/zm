@@ -687,6 +687,54 @@ test "Quaternion.conjugate and inverse" {
     try expectQuatApprox(u.conjugate(), u.inverse(), tol64);
 }
 
+/// JPL attitude matrix `C(q̄) = (2q4² - 1) I - 2 q4 [q×] + 2 q qᵀ`
+/// (Trawny & Roumeliotis 2005, eq. 78), written out independently of zm.
+fn jplMatrix(comptime T: type, q: [4]T) zlg.Mat(3, 3, T) {
+    const q1, const q2, const q3, const q4 = q;
+    const d = 2 * q4 * q4 - 1;
+    return zlg.Mat(3, 3, T).fromRows(.{
+        .{ d + 2 * q1 * q1, 2 * q4 * q3 + 2 * q1 * q2, -2 * q4 * q2 + 2 * q1 * q3 },
+        .{ -2 * q4 * q3 + 2 * q2 * q1, d + 2 * q2 * q2, 2 * q4 * q1 + 2 * q2 * q3 },
+        .{ 2 * q4 * q2 + 2 * q3 * q1, -2 * q4 * q1 + 2 * q3 * q2, d + 2 * q3 * q3 },
+    });
+}
+
+/// JPL product `q ⊗ p = [q4 p + p4 q - q × p ; q4 p4 - q · p]` (Trawny & Roumeliotis 2005, eq. 8).
+fn jplMul(comptime T: type, q: [4]T, p: [4]T) [4]T {
+    const qv = zlg.Vec(3, T){ .data = .{ q[0], q[1], q[2] } };
+    const pv = zlg.Vec(3, T){ .data = .{ p[0], p[1], p[2] } };
+    const v = pv.scale(q[3]).add(qv.scale(p[3])).sub(qv.cross(pv));
+    return .{ v.data[0], v.data[1], v.data[2], q[3] * p[3] - qv.dot(pv) };
+}
+
+test "Quaternion.fromJpl and toJpl" {
+    inline for (.{ f64, f32 }) |T| {
+        const Q = zlg.Quaternion(T);
+        const tol: f64 = if (T == f64) tol64 else tol32;
+        // two unit JPL quaternions with every component non-zero
+        const a = (zlg.Vec(4, T){ .data = .{ 0.1, -0.5, 0.3, 0.8 } }).normalize().data;
+        const b = (zlg.Vec(4, T){ .data = .{ -0.7, 0.2, 0.4, -0.3 } }).normalize().data;
+
+        // round trip is exact, sign included
+        try testing.expectEqual(a, Q.fromJpl(a).toJpl());
+        try testing.expectEqual(b, Q.fromJpl(b).toJpl());
+
+        // same matrix: Mat.fromQuaternion(fromJpl(q)) == JPL C(q)
+        try expectMatApprox(jplMatrix(T, a), zlg.Mat(3, 3, T).fromQuaternion(Q.fromJpl(a)), tol);
+        try expectMatApprox(jplMatrix(T, b), zlg.Mat(3, 3, T).fromQuaternion(Q.fromJpl(b)), tol);
+
+        // JPL products keep their order
+        try expectQuatApprox(Q.fromJpl(jplMul(T, a, b)), Q.fromJpl(a).mul(Q.fromJpl(b)), tol);
+        // and C(a ⊗ b) == C(a) C(b), the defining property of the JPL product
+        try expectMatApprox(jplMatrix(T, jplMul(T, a, b)), jplMatrix(T, a).mul(jplMatrix(T, b)), tol);
+
+        // frame turned +90° about z: the world x axis is -y in the new frame
+        const h: T = @sqrt(@as(T, 0.5));
+        const r = Q.fromJpl(.{ 0, 0, h, h }).rotate(.{ .data = .{ 1, 0, 0 } });
+        try expectVecApprox(zlg.Vec(3, T){ .data = .{ 0, -1, 0 } }, r, tol);
+    }
+}
+
 test "Quaternion.mul composes rotations like matrices" {
     const a = zlg.Quat.fromAxisAngle(x_axis, 0.3);
     const b = zlg.Quat.fromAxisAngle(z_axis, 1.2);
