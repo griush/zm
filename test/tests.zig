@@ -291,6 +291,34 @@ test "Mat.transpose of a non-square matrix" {
     try expectMatApprox(a, t.transpose(), 0);
 }
 
+test "Mat.transpose and transposeInto match element-wise, block and element paths" {
+    // 4x4-block shuffles: sides multiple of 4 and larger than 64 bytes
+    // (Mat4 f64, 16x16, non-square 8x12 and 12x8, 4x8 f32); element by
+    // element: Mat4f and sides that are not multiples of 4
+    const shapes = .{
+        .{ f64, 4, 4 },  .{ f32, 4, 4 },  .{ f32, 16, 16 }, .{ f64, 16, 16 },
+        .{ f32, 8, 12 }, .{ f64, 12, 8 }, .{ f32, 4, 8 },   .{ f64, 3, 5 },
+        .{ f32, 6, 8 },
+    };
+    var prng = std.Random.DefaultPrng.init(7);
+    const rand = prng.random();
+    inline for (shapes) |s| {
+        const T, const n, const m = s;
+        var a: zlg.Mat(n, m, T) = undefined;
+        for (&a.data) |*col| for (col) |*e| {
+            e.* = rand.float(T);
+        };
+        const t = a.transpose();
+        for (0..n) |i| for (0..m) |j| {
+            try testing.expectEqual(a.at(i, j), t.at(j, i));
+        };
+        try expectMatApprox(a, t.transpose(), 0);
+        var into: zlg.Mat(m, n, T) = undefined;
+        a.transposeInto(&into);
+        try expectMatApprox(t, into, 0);
+    }
+}
+
 test "Mat.mul of non-square matrices" {
     const a = zlg.Mat(2, 3, f64).fromRows(.{ .{ 1, 2, 3 }, .{ 4, 5, 6 } });
     const b = zlg.Mat(3, 2, f64).fromRows(.{ .{ 7, 8 }, .{ 9, 10 }, .{ 11, 12 } });

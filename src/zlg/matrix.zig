@@ -159,14 +159,73 @@ pub fn Mat(r: comptime_int, c: comptime_int, comptime T: type) type {
             }
         }
 
+        /// Transpose. Matrices whose sides are multiples of 4 and that are
+        /// larger than 64 bytes (`Mat4` f64, `Mat8`, `Mat16`, ...) are transposed
+        /// in 4x4 blocks with vector shuffles. Smaller ones (`Mat4f` fits in two
+        /// AVX registers, and the compiler already shuffles it well) and other
+        /// shapes are copied element by element.
+        ///
+        /// For large matrices (e.g. 16x16) prefer `transposeInto`: passing and
+        /// returning them by value copies them, which can cost as much as the transpose.
         pub fn transpose(self: Self) Mat(c, r, T) {
             var result: Mat(c, r, T) = undefined;
-            inline for (0..c) |j| {
-                inline for (0..r) |i| {
-                    result.data[i][j] = self.data[j][i];
+            if (r * c * @sizeOf(T) > 64) {
+                self.transposeInto(&result);
+            } else {
+                inline for (0..c) |j| {
+                    inline for (0..r) |i| {
+                        result.data[i][j] = self.data[j][i];
+                    }
                 }
             }
             return result;
+        }
+
+        /// Transpose of `self`, written to `out`, with no copies of the matrix:
+        /// the fast path for large matrices. Matrices whose sides are multiples
+        /// of 4 use 4x4 shuffle blocks at every size (through pointers the
+        /// compiler does not shuffle small ones by itself); others are copied
+        /// element by element.
+        /// `out` must not alias `self` (checked in Debug and ReleaseSafe).
+        pub fn transposeInto(self: *const Self, out: *Mat(c, r, T)) void {
+            // addresses are only known at runtime; `transpose` also runs at comptime
+            if (std.debug.runtime_safety and !@inComptime() and @intFromPtr(out) == @intFromPtr(self)) {
+                @panic("transposeInto: out must not alias self");
+            }
+            if (r % 4 == 0 and c % 4 == 0) {
+                inline for (0..r / 4) |bi| {
+                    inline for (0..c / 4) |bj| {
+                        transposeBlock(self, out, 4 * bi, 4 * bj);
+                    }
+                }
+            } else {
+                inline for (0..c) |j| {
+                    inline for (0..r) |i| {
+                        out.data[i][j] = self.data[j][i];
+                    }
+                }
+            }
+        }
+
+        /// Transposes the 4x4 block of `self` at rows `row0..row0+4`, columns `col0..col0+4`
+        /// into `result` at rows `col0..col0+4`, columns `row0..row0+4`: four column loads,
+        /// eight shuffles (two rounds of interleaving) and four column stores.
+        inline fn transposeBlock(self: *const Self, result: *Mat(c, r, T), comptime row0: usize, comptime col0: usize) void {
+            const V = @Vector(4, T);
+            const c0: V = self.data[col0 + 0][row0..][0..4].*;
+            const c1: V = self.data[col0 + 1][row0..][0..4].*;
+            const c2: V = self.data[col0 + 2][row0..][0..4].*;
+            const c3: V = self.data[col0 + 3][row0..][0..4].*;
+            // interleave pairs of columns: (c0[0], c1[0], c0[1], c1[1]), ...
+            const t0 = @shuffle(T, c0, c1, [4]i32{ 0, -1, 1, -2 });
+            const t1 = @shuffle(T, c0, c1, [4]i32{ 2, -3, 3, -4 });
+            const t2 = @shuffle(T, c2, c3, [4]i32{ 0, -1, 1, -2 });
+            const t3 = @shuffle(T, c2, c3, [4]i32{ 2, -3, 3, -4 });
+            // then the halves: row k of the block is (c0[k], c1[k], c2[k], c3[k])
+            result.data[row0 + 0][col0..][0..4].* = @shuffle(T, t0, t2, [4]i32{ 0, 1, -1, -2 });
+            result.data[row0 + 1][col0..][0..4].* = @shuffle(T, t0, t2, [4]i32{ 2, 3, -3, -4 });
+            result.data[row0 + 2][col0..][0..4].* = @shuffle(T, t1, t3, [4]i32{ 0, 1, -1, -2 });
+            result.data[row0 + 3][col0..][0..4].* = @shuffle(T, t1, t3, [4]i32{ 2, 3, -3, -4 });
         }
 
         pub fn neg(self: Self) Self {

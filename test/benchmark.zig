@@ -183,6 +183,12 @@ fn Ops(comptime T: type) type {
         fn mat4Transpose(p: *const P, i: usize) M4 {
             return p.mat4[i].transpose();
         }
+        fn mat4TransposeInto(p: *const P, i: usize) *const M4 {
+            const out = &transpose_into_out4[i & 1];
+            p.mat4[i].transposeInto(out);
+            return out;
+        }
+        var transpose_into_out4: [2]M4 = undefined;
         fn mat3Determinant(p: *const P, i: usize) T {
             return p.mat3[i].determinant();
         }
@@ -261,6 +267,12 @@ fn Ops(comptime T: type) type {
         fn mat16Transpose(p: *const P, i: usize) M16 {
             return p.mat16[i].transpose();
         }
+        fn mat16TransposeInto(p: *const P, i: usize) *const M16 {
+            const out = &transpose_into_out16[i & 1];
+            p.mat16[i].transposeInto(out);
+            return out;
+        }
+        var transpose_into_out16: [2]M16 = undefined;
 
         // quaternions
         fn quatMultiply(p: *const P, i: usize) Q {
@@ -325,6 +337,7 @@ const sections = .{
         .{ "Mat4.transformPoint", "mat4TransformPoint" },
         .{ "Mat3.mulVec", "mat3MultiplyVec" },
         .{ "Mat4.transpose", "mat4Transpose" },
+        .{ "Mat4.transposeInto", "mat4TransposeInto" },
         .{ "Mat3.determinant", "mat3Determinant" },
         .{ "Mat4.determinant", "mat4Determinant" },
         .{ "Mat4.inverse (generic)", "mat4Inverse" },
@@ -337,6 +350,7 @@ const sections = .{
         .{ "Mat16.mul", "mat16Multiply" },
         .{ "Mat16.mulInto", "mat16MultiplyInto" },
         .{ "Mat16.transpose", "mat16Transpose" },
+        .{ "Mat16.transposeInto", "mat16TransposeInto" },
     } },
     // heavier ops: third field is the number of operations per run
     .{ "linear systems (LU)", .{
