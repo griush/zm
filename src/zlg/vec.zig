@@ -1,6 +1,8 @@
 const std = @import("std");
 const math = std.math;
 
+const root = @import("../zlg.zig");
+
 /// `n`-dimensional vector of floats.
 pub fn Vec(d: comptime_int, comptime T: type) type {
     if (d < 1) {
@@ -20,6 +22,30 @@ pub fn Vec(d: comptime_int, comptime T: type) type {
 
         pub fn zero() Self {
             return Self{ .data = @splat(0) };
+        }
+
+        /// returns `true` if the axis given fits in vector dimension
+        pub fn fits(axis: root.Axis) bool {
+            return switch (axis) {
+                .x => true,
+                .y => d >= 2,
+                .z => d >= 3,
+                .w => d >= 4,
+            };
+        }
+
+        pub fn unit(comptime axis: root.Axis) Self {
+            if (comptime !Self.fits(axis)) {
+                @compileError("unit vector for axis '" ++ @tagName(axis) ++ "' does not exist for type '" ++ @typeName(Self) ++ "'");
+            }
+            var r = Self.zero();
+            switch (axis) {
+                .x => r.data[0] = 1,
+                .y => r.data[1] = 1,
+                .z => r.data[2] = 1,
+                .w => r.data[3] = 1,
+            }
+            return r;
         }
 
         /// All components set to `v`.

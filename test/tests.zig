@@ -139,6 +139,24 @@ test "Vec.zero and Vec.splat" {
     try testing.expectEqual(@as(f16, 3), h.dot(h));
 }
 
+test "Vec.fits and Vec.unit" {
+    try testing.expect(zlg.Vec2.fits(.x));
+    try testing.expect(zlg.Vec2.fits(.y));
+    try testing.expect(!zlg.Vec2.fits(.z));
+    try testing.expect(zlg.Vec3.fits(.z));
+    try testing.expect(!zlg.Vec3.fits(.w));
+    try testing.expect(zlg.Vec4.fits(.w));
+
+    const v = zlg.Vec2.unit(.y);
+    try testing.expectEqual(0.0, v.x());
+    try testing.expectEqual(1.0, v.y());
+
+    const v2 = zlg.Vec3.unit(.x);
+    try testing.expectEqual(1.0, v2.x());
+    try testing.expectEqual(0.0, v2.y());
+    try testing.expectEqual(0.0, v2.z());
+}
+
 test "Vec add/sub/scale and their assign variants" {
     const a = zlg.Vec3{ .data = .{ 1, 2, 3 } };
     const b = zlg.Vec3{ .data = .{ 4, -5, 6 } };

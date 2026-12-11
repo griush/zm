@@ -1,5 +1,7 @@
 const std = @import("std");
 
+pub const Axis = enum { x, y, z, w };
+
 // rotation conventions
 pub const euler = @import("zlg/euler.zig");
 pub const EulerOrder = euler.EulerOrder;
