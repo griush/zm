@@ -44,7 +44,9 @@ fn Pool(comptime T: type) type {
         vec16: [pool_size]zlg.Vec(16, T),
         quat: [pool_size]zlg.Quaternion(T),
         scalar: [pool_size]T,
-        aabb: [pool_size]zgm.AABB(3, T),
+        aabb: [pool_size]zgm.shapes.AABB(3, T),
+        ray: [pool_size]zgm.Ray(3, T),
+        sphere: [pool_size]zgm.shapes.Sphere(3, T),
 
         const Self = @This();
 
@@ -82,6 +84,17 @@ fn Pool(comptime T: type) type {
                 self.scalar[i] = rand.float(T);
                 const lo = zlg.Vec(3, T){ .data = .{ num(rand), num(rand), num(rand) } };
                 self.aabb[i] = .init(lo, lo.add(zlg.Vec(3, T).splat(rand.float(T))));
+                // origins in [-1, 1)^3 with unit directions, against shapes in the same
+                // region: a mix of hits and misses, so the branches stay unpredictable
+                const dir = zlg.Vec(3, T){ .data = .{ num(rand), num(rand), num(rand) } };
+                self.ray[i] = .init(
+                    .{ .data = .{ num(rand), num(rand), num(rand) } },
+                    dir.normalize(),
+                );
+                self.sphere[i] = .init(
+                    .{ .data = .{ num(rand), num(rand), num(rand) } },
+                    rand.float(T) * 0.5,
+                );
             }
         }
 
@@ -301,11 +314,23 @@ fn Ops(comptime T: type) type {
         fn rayAt(p: *const P, i: usize) V3 {
             return zgm.Ray(3, T).init(p.vec3[i], p.vec3[nxt(i)]).at(p.scalar[i]);
         }
-        fn aabbIntersects(p: *const P, i: usize) bool {
-            return p.aabb[i].intersects(p.aabb[nxt(i)]);
+        fn aabbAABB(p: *const P, i: usize) bool {
+            return zgm.Intersect(3, T).aabbAABB(p.aabb[i], p.aabb[nxt(i)]);
         }
         fn aabbContainsPoint(p: *const P, i: usize) bool {
             return p.aabb[i].containsPoint(p.vec3[i]);
+        }
+        fn raySphere(p: *const P, i: usize) ?T {
+            return zgm.Intersect(3, T).raySphere(p.ray[i], p.sphere[i], 0, std.math.inf(T));
+        }
+        fn rayAABB(p: *const P, i: usize) ?T {
+            return zgm.Intersect(3, T).rayAABB(p.ray[i], p.aabb[i], 0, std.math.inf(T));
+        }
+        fn sphereSphere(p: *const P, i: usize) bool {
+            return zgm.Intersect(3, T).sphereSphere(p.sphere[i], p.sphere[nxt(i)]);
+        }
+        fn sphereAABB(p: *const P, i: usize) bool {
+            return zgm.Intersect(3, T).sphereAABB(p.sphere[i], p.aabb[i]);
         }
 
         // scalar helpers
@@ -377,7 +402,11 @@ const sections = .{
     } },
     .{ "geometry", .{
         .{ "Ray.at", "rayAt" },
-        .{ "AABB.intersects", "aabbIntersects" },
+        .{ "Intersect.aabbAABB", "aabbAABB" },
+        .{ "Intersect.raySphere", "raySphere" },
+        .{ "Intersect.rayAABB", "rayAABB" },
+        .{ "Intersect.sphereSphere", "sphereSphere" },
+        .{ "Intersect.sphereAABB", "sphereAABB" },
         .{ "AABB.containsPoint", "aabbContainsPoint" },
     } },
     .{ "scalar", .{

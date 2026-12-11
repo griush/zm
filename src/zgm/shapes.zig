@@ -23,15 +23,6 @@ pub fn AABB(d: comptime_int, T: type) type {
             };
         }
 
-        /// Checks if an AABB intersects with another AABB.
-        /// Touching boxes are considered intersecting.
-        pub fn intersects(a: Self, b: Self) bool {
-            inline for (0..d) |i| {
-                if (a.max.data[i] < b.min.data[i] or a.min.data[i] > b.max.data[i]) return false;
-            }
-            return true;
-        }
-
         /// Returns `true` if `p` is in the AABB.
         /// If `p` is at the edge, returns `true`.
         pub fn containsPoint(self: Self, p: V) bool {
@@ -54,6 +45,31 @@ pub fn AABB(d: comptime_int, T: type) type {
         /// Returns a vector with the size of the AABB.
         pub fn size(self: Self) V {
             return self.max.sub(self.min);
+        }
+    };
+}
+
+/// Sphere in `d`-dimensional space (a circle when `d == 2`).
+pub fn Sphere(d: comptime_int, T: type) type {
+    const type_info = @typeInfo(T);
+    comptime switch (type_info) {
+        .float => {},
+        else => @compileError("Sphere is not implemented for type " ++ @typeName(T)),
+    };
+
+    return extern struct {
+        const Self = @This();
+
+        const V = vec.Vec(d, T);
+
+        center: V,
+        radius: T,
+
+        pub fn init(center: V, radius: T) Self {
+            return Self{
+                .center = center,
+                .radius = radius,
+            };
         }
     };
 }

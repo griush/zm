@@ -26,7 +26,7 @@ pub fn Ray(d: comptime_int, comptime T: type) type {
             };
         }
 
-        pub fn at(self: Self, t: T) V {
+        pub fn at(self: *const Self, t: T) V {
             return self.origin.add(self.direction.scale(t));
         }
     };

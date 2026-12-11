@@ -105,12 +105,12 @@ test "type aliases resolve to the expected generic instantiations" {
     try testing.expect(zlg.Quat == zlg.Quaternion(f64));
     try testing.expect(zgm.Ray3f == zgm.Ray(3, f32));
     try testing.expect(zgm.Ray3 == zgm.Ray(3, f64));
-    try testing.expect(zgm.AABB3f == zgm.AABB(3, f32));
-    try testing.expect(zgm.AABB3 == zgm.AABB(3, f64));
+    try testing.expect(zgm.AABB3f == zgm.shapes.AABB(3, f32));
+    try testing.expect(zgm.AABB3 == zgm.shapes.AABB(3, f64));
     try testing.expect(zgm.Ray2f == zgm.Ray(2, f32));
     try testing.expect(zgm.Ray2 == zgm.Ray(2, f64));
-    try testing.expect(zgm.AABB2f == zgm.AABB(2, f32));
-    try testing.expect(zgm.AABB2 == zgm.AABB(2, f64));
+    try testing.expect(zgm.AABB2f == zgm.shapes.AABB(2, f32));
+    try testing.expect(zgm.AABB2 == zgm.shapes.AABB(2, f64));
     try testing.expect(zlg.vec.Vec == zlg.Vec);
     try testing.expect(zlg.matrix.Mat == zlg.Mat);
 }
@@ -1025,23 +1025,24 @@ test "AABB init, center, size" {
     try expectVecApprox(zlg.Vec3{ .data = .{ 4, 4, 1 } }, b.size(), tol64);
 }
 
-test "AABB.intersects 3D" {
+test "Intersect.aabbAABB 3D" {
+    const I = zgm.Intersect3f;
     const a = zgm.AABB3f.init(zlg.Vec3f.zero(), zlg.Vec3f.splat(1));
-    try testing.expect(a.intersects(zgm.AABB3f.init(zlg.Vec3f.splat(0.5), zlg.Vec3f.splat(2))));
+    try testing.expect(I.aabbAABB(a, zgm.AABB3f.init(zlg.Vec3f.splat(0.5), zlg.Vec3f.splat(2))));
     // touching faces count as intersecting
-    try testing.expect(a.intersects(zgm.AABB3f.init(.{ .data = .{ 1, 0, 0 } }, .{ .data = .{ 2, 1, 1 } })));
+    try testing.expect(I.aabbAABB(a, zgm.AABB3f.init(.{ .data = .{ 1, 0, 0 } }, .{ .data = .{ 2, 1, 1 } })));
     // one box fully inside the other
-    try testing.expect(a.intersects(zgm.AABB3f.init(zlg.Vec3f.splat(0.25), zlg.Vec3f.splat(0.75))));
+    try testing.expect(I.aabbAABB(a, zgm.AABB3f.init(zlg.Vec3f.splat(0.25), zlg.Vec3f.splat(0.75))));
     // separated along each axis, on each side
     for (0..3) |axis| {
         var lo = zlg.Vec3f.zero();
         var hi = zlg.Vec3f.splat(1);
         lo.data[axis] = 2;
         hi.data[axis] = 3;
-        try testing.expect(!a.intersects(zgm.AABB3f.init(lo, hi)));
+        try testing.expect(!I.aabbAABB(a, zgm.AABB3f.init(lo, hi)));
         lo.data[axis] = -3;
         hi.data[axis] = -2;
-        try testing.expect(!a.intersects(zgm.AABB3f.init(lo, hi)));
+        try testing.expect(!I.aabbAABB(a, zgm.AABB3f.init(lo, hi)));
     }
 }
 
@@ -1068,11 +1069,12 @@ test "AABB.containsAABB" {
 }
 
 test "AABB 2D" {
-    const B = zgm.AABB(2, f32);
+    const B = zgm.shapes.AABB(2, f32);
+    const I = zgm.Intersect2f;
     const a = B.init(.{ .data = .{ 0, 0 } }, .{ .data = .{ 2, 1 } });
-    try testing.expect(a.intersects(B.init(.{ .data = .{ 1, 0.5 } }, .{ .data = .{ 3, 3 } })));
-    try testing.expect(!a.intersects(B.init(.{ .data = .{ 0, 1.5 } }, .{ .data = .{ 1, 2 } })));
-    try testing.expect(!a.intersects(B.init(.{ .data = .{ 2.5, 0 } }, .{ .data = .{ 3, 1 } })));
+    try testing.expect(I.aabbAABB(a, B.init(.{ .data = .{ 1, 0.5 } }, .{ .data = .{ 3, 3 } })));
+    try testing.expect(!I.aabbAABB(a, B.init(.{ .data = .{ 0, 1.5 } }, .{ .data = .{ 1, 2 } })));
+    try testing.expect(!I.aabbAABB(a, B.init(.{ .data = .{ 2.5, 0 } }, .{ .data = .{ 3, 1 } })));
     try testing.expect(a.containsPoint(.{ .data = .{ 1, 1 } }));
     try testing.expect(!a.containsPoint(.{ .data = .{ 1, -1 } }));
     try testing.expect(!a.containsPoint(.{ .data = .{ 3, 0.5 } }));
@@ -1081,13 +1083,14 @@ test "AABB 2D" {
 }
 
 test "AABB in N dimensions and non-default float types" {
-    const B4 = zgm.AABB(4, f64);
+    const B4 = zgm.shapes.AABB(4, f64);
+    const I = zgm.Intersect(4, f64);
     const a = B4.init(zlg.Vec4.zero(), zlg.Vec4.splat(1));
     try testing.expect(a.containsPoint(zlg.Vec4.splat(0.5)));
     try testing.expect(!a.containsPoint(.{ .data = .{ 0.5, 0.5, 0.5, 2 } }));
-    try testing.expect(!a.intersects(B4.init(.{ .data = .{ 0, 0, 0, 2 } }, zlg.Vec4.splat(3))));
+    try testing.expect(!I.aabbAABB(a, B4.init(.{ .data = .{ 0, 0, 0, 2 } }, zlg.Vec4.splat(3))));
 
-    const B1h = zgm.AABB(1, f16);
+    const B1h = zgm.shapes.AABB(1, f16);
     const s = B1h.init(.{ .data = .{-1} }, .{ .data = .{1} });
     try testing.expect(s.containsPoint(.{ .data = .{0} }));
     try testing.expectEqual(@as(f16, 2), s.size().data[0]);
@@ -1656,6 +1659,131 @@ test "Ray.at handles negative t (extends backwards)" {
     try expectApproxEqAbs(2.0, p.data[0], float_tolerance);
     try expectApproxEqAbs(5.0, p.data[1], float_tolerance);
     try expectApproxEqAbs(5.0, p.data[2], float_tolerance);
+}
+
+test "Intersect.raySphere hits sphere in front, returns near t" {
+    const r = zgm.Ray3.init(zlg.Vec3.zero(), zlg.Vec3{ .data = .{ 0, 0, -1 } });
+    const s = zgm.Sphere3.init(zlg.Vec3{ .data = .{ 0, 0, -5 } }, 1);
+    const t = zgm.Intersect3.raySphere(r, s, 0, std.math.inf(f64)) orelse return error.TestExpectedHit;
+    try testing.expectApproxEqAbs(4.0, t, tol64);
+}
+
+test "Intersect.raySphere misses sphere behind the ray" {
+    const r = zgm.Ray3.init(zlg.Vec3.zero(), zlg.Vec3{ .data = .{ 0, 0, -1 } });
+    const s = zgm.Sphere3.init(zlg.Vec3{ .data = .{ 0, 0, 5 } }, 1);
+    try testing.expectEqual(null, zgm.Intersect3.raySphere(r, s, 0, std.math.inf(f64)));
+}
+
+test "Intersect.raySphere misses sphere off to the side" {
+    const r = zgm.Ray3f.init(zlg.Vec3f.zero(), zlg.Vec3f{ .data = .{ 0, 0, -1 } });
+    const s = zgm.Sphere3f.init(zlg.Vec3f{ .data = .{ 3, 0, -5 } }, 1);
+    try testing.expectEqual(null, zgm.Intersect3f.raySphere(r, s, 0, std.math.inf(f32)));
+}
+
+test "Intersect.raySphere from inside returns exit t" {
+    const r = zgm.Ray3.init(zlg.Vec3.zero(), zlg.Vec3{ .data = .{ 2, 0, 0 } });
+    const s = zgm.Sphere3.init(zlg.Vec3.zero(), 3);
+    const t = zgm.Intersect3.raySphere(r, s, 0, std.math.inf(f64)) orelse return error.TestExpectedHit;
+    try testing.expectApproxEqAbs(1.5, t, tol64);
+}
+
+test "Intersect.raySphere respects t_max" {
+    const r = zgm.Ray3.init(zlg.Vec3.zero(), zlg.Vec3{ .data = .{ 0, 0, -1 } });
+    const s = zgm.Sphere3.init(zlg.Vec3{ .data = .{ 0, 0, -5 } }, 1);
+    try testing.expectEqual(null, zgm.Intersect3.raySphere(r, s, 0, 3.5));
+}
+
+test "Intersect.raySphere works in 2D (circle)" {
+    const r = zgm.Ray2.init(zlg.Vec2{ .data = .{ -5, 0 } }, zlg.Vec2{ .data = .{ 1, 0 } });
+    const s = zgm.Sphere2.init(zlg.Vec2.zero(), 2);
+    const t = zgm.Intersect2.raySphere(r, s, 0, std.math.inf(f64)) orelse return error.TestExpectedHit;
+    try testing.expectApproxEqAbs(3.0, t, tol64);
+}
+
+test "Intersect.rayAABB hits box in front, returns entry t" {
+    const r = zgm.Ray3.init(zlg.Vec3{ .data = .{ 0.5, 0.5, 5 } }, zlg.Vec3{ .data = .{ 0, 0, -1 } });
+    const b = zgm.AABB3.init(zlg.Vec3.zero(), zlg.Vec3.splat(1));
+    const t = zgm.Intersect3.rayAABB(r, b, 0, std.math.inf(f64)) orelse return error.TestExpectedHit;
+    try testing.expectApproxEqAbs(4.0, t, tol64);
+}
+
+test "Intersect.rayAABB diagonal ray, unnormalized direction" {
+    const r = zgm.Ray3.init(zlg.Vec3.splat(-1), zlg.Vec3.splat(2));
+    const b = zgm.AABB3.init(zlg.Vec3.zero(), zlg.Vec3.splat(1));
+    const t = zgm.Intersect3.rayAABB(r, b, 0, std.math.inf(f64)) orelse return error.TestExpectedHit;
+    try testing.expectApproxEqAbs(0.5, t, tol64);
+}
+
+test "Intersect.rayAABB misses box behind the ray" {
+    const r = zgm.Ray3.init(zlg.Vec3{ .data = .{ 0.5, 0.5, 5 } }, zlg.Vec3{ .data = .{ 0, 0, 1 } });
+    const b = zgm.AABB3.init(zlg.Vec3.zero(), zlg.Vec3.splat(1));
+    try testing.expectEqual(null, zgm.Intersect3.rayAABB(r, b, 0, std.math.inf(f64)));
+}
+
+test "Intersect.rayAABB misses box off to the side" {
+    const r = zgm.Ray3f.init(zlg.Vec3f{ .data = .{ 3, 0.5, 5 } }, zlg.Vec3f{ .data = .{ 0, 0, -1 } });
+    const b = zgm.AABB3f.init(zlg.Vec3f.zero(), zlg.Vec3f.splat(1));
+    try testing.expectEqual(null, zgm.Intersect3f.rayAABB(r, b, 0, std.math.inf(f32)));
+}
+
+test "Intersect.rayAABB from inside returns exit t" {
+    const r = zgm.Ray3.init(zlg.Vec3.splat(0.5), zlg.Vec3{ .data = .{ 1, 0, 0 } });
+    const b = zgm.AABB3.init(zlg.Vec3.zero(), zlg.Vec3.splat(1));
+    const t = zgm.Intersect3.rayAABB(r, b, 0, std.math.inf(f64)) orelse return error.TestExpectedHit;
+    try testing.expectApproxEqAbs(0.5, t, tol64);
+}
+
+test "Intersect.rayAABB respects t_max" {
+    const r = zgm.Ray3.init(zlg.Vec3{ .data = .{ 0.5, 0.5, 5 } }, zlg.Vec3{ .data = .{ 0, 0, -1 } });
+    const b = zgm.AABB3.init(zlg.Vec3.zero(), zlg.Vec3.splat(1));
+    try testing.expectEqual(null, zgm.Intersect3.rayAABB(r, b, 0, 3.5));
+}
+
+test "Intersect.rayAABB axis-parallel ray on a face plane" {
+    const b = zgm.AABB3.init(zlg.Vec3.zero(), zlg.Vec3.splat(1));
+    // origin on the x = 0 plane, moving along z: grazes the face
+    const graze = zgm.Ray3.init(zlg.Vec3{ .data = .{ 0, 0.5, 5 } }, zlg.Vec3{ .data = .{ 0, 0, -1 } });
+    const t = zgm.Intersect3.rayAABB(graze, b, 0, std.math.inf(f64)) orelse return error.TestExpectedHit;
+    try testing.expectApproxEqAbs(4.0, t, tol64);
+    // just outside the x slab, parallel to it
+    const miss = zgm.Ray3.init(zlg.Vec3{ .data = .{ -0.1, 0.5, 5 } }, zlg.Vec3{ .data = .{ 0, 0, -1 } });
+    try testing.expectEqual(null, zgm.Intersect3.rayAABB(miss, b, 0, std.math.inf(f64)));
+}
+
+test "Intersect.rayAABB works in 2D" {
+    const r = zgm.Ray2.init(zlg.Vec2{ .data = .{ -5, 1 } }, zlg.Vec2{ .data = .{ 1, 0 } });
+    const b = zgm.AABB2.init(zlg.Vec2.zero(), zlg.Vec2.splat(2));
+    const t = zgm.Intersect2.rayAABB(r, b, 0, std.math.inf(f64)) orelse return error.TestExpectedHit;
+    try testing.expectApproxEqAbs(5.0, t, tol64);
+}
+
+test "Intersect.sphereSphere" {
+    const I = zgm.Intersect3;
+    const a = zgm.Sphere3.init(zlg.Vec3.zero(), 1);
+    try testing.expect(I.sphereSphere(a, zgm.Sphere3.init(zlg.Vec3{ .data = .{ 1.5, 0, 0 } }, 1)));
+    // touching counts as intersecting
+    try testing.expect(I.sphereSphere(a, zgm.Sphere3.init(zlg.Vec3{ .data = .{ 0, 3, 0 } }, 2)));
+    // one fully inside the other
+    try testing.expect(I.sphereSphere(a, zgm.Sphere3.init(zlg.Vec3.splat(0.1), 0.2)));
+    try testing.expect(!I.sphereSphere(a, zgm.Sphere3.init(zlg.Vec3{ .data = .{ 0, 0, -3.1 } }, 2)));
+    // 2D circles
+    const c = zgm.Sphere2f.init(zlg.Vec2f.zero(), 1);
+    try testing.expect(!zgm.Intersect2f.sphereSphere(c, zgm.Sphere2f.init(zlg.Vec2f.splat(2), 1)));
+}
+
+test "Intersect.sphereAABB" {
+    const I = zgm.Intersect3;
+    const b = zgm.AABB3.init(zlg.Vec3.zero(), zlg.Vec3.splat(1));
+    // center inside the box
+    try testing.expect(I.sphereAABB(zgm.Sphere3.init(zlg.Vec3.splat(0.5), 0.1), b));
+    // overlapping a face
+    try testing.expect(I.sphereAABB(zgm.Sphere3.init(zlg.Vec3{ .data = .{ 1.5, 0.5, 0.5 } }, 0.6), b));
+    // touching a face
+    try testing.expect(I.sphereAABB(zgm.Sphere3.init(zlg.Vec3{ .data = .{ 0.5, 0.5, -1 } }, 1), b));
+    // near a corner: within reach of each face plane but not of the corner
+    try testing.expect(!I.sphereAABB(zgm.Sphere3.init(zlg.Vec3.splat(1.5), 0.8), b));
+    try testing.expect(I.sphereAABB(zgm.Sphere3.init(zlg.Vec3.splat(1.5), 0.9), b));
+    try testing.expect(!I.sphereAABB(zgm.Sphere3.init(zlg.Vec3{ .data = .{ 3, 0.5, 0.5 } }, 1), b));
 }
 
 test "Matrix3 multiplication" {

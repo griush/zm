@@ -200,8 +200,8 @@ pub fn main() !void {
     const far_box = zgm.AABB3.init(zlg.Vec3.splat(5), zlg.Vec3.splat(6));
     printVec("box.center()", box.center());
     printVec("box.size()", box.size());
-    print("  box intersects other: {}\n", .{box.intersects(other)});
-    print("  box intersects far_box: {}\n", .{box.intersects(far_box)});
+    print("  box intersects other: {}\n", .{zgm.Intersect3.aabbAABB(box, other)});
+    print("  box intersects far_box: {}\n", .{zgm.Intersect3.aabbAABB(box, far_box)});
     print("  box contains (1,1,1): {}\n", .{box.containsPoint(zlg.Vec3.splat(1))});
     print("  box contains (3,1,1): {}\n", .{box.containsPoint(.{ .data = .{ 3, 1, 1 } })});
     print("  box contains [0.5, 1.5]^3: {}\n", .{box.containsAABB(.init(zlg.Vec3.splat(0.5), zlg.Vec3.splat(1.5)))});
@@ -212,6 +212,6 @@ pub fn main() !void {
     print("  ray leaves the box near t = {d:.1}\n", .{t});
 
     // bounding boxes of any dimension
-    const rect = zgm.AABB(2, f32).init(.{ .data = .{ 0, 0 } }, .{ .data = .{ 4, 3 } });
+    const rect = zgm.shapes.AABB(2, f32).init(.{ .data = .{ 0, 0 } }, .{ .data = .{ 4, 3 } });
     printVec("2D rect size", rect.size());
 }
